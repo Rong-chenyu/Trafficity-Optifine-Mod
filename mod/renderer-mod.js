@@ -216,23 +216,23 @@
     var rows = {};
 
     // --- Traffic volume ---
-    panel.appendChild(el("div", "opf-group", "交通量 / 居民出行意愿（时间越短车越多）"));
+    panel.appendChild(el("div", "opf-group", "交通量与居民出行（数值越小出门越频繁）"));
     rows.rest = sliderRow("在家休息(秒)", "restAtHomeMin", 0, 300, 1, function (v) {
       return Math.round(cfg.restAtHomeMin) + "-" + Math.round(cfg.restAtHomeMax) + "s";
     }, "wide");
     panel.appendChild(rows.rest.row);
-    rows.restMax = sliderRow("在家上限", "restAtHomeMax", 0, 600, 1, function (v) { return Math.round(v) + "s"; });
+    rows.restMax = sliderRow("在家最久(秒)", "restAtHomeMax", 0, 600, 1, function (v) { return Math.round(v) + "s"; });
     panel.appendChild(rows.restMax.row);
     rows.wait = sliderRow("目的地停留(秒)", "waitAtDestinationMin", 0, 60, 1, function (v) {
       return Math.round(cfg.waitAtDestinationMin) + "-" + Math.round(cfg.waitAtDestinationMax) + "s";
     }, "wide");
     panel.appendChild(rows.wait.row);
-    rows.waitMax = sliderRow("停留上限", "waitAtDestinationMax", 0, 120, 1, function (v) { return Math.round(v) + "s"; });
-    rows.legScale = sliderRow("腿间额外等待", "extraLegWaitScale", 0, 2, 0.05, function (v) { return Math.round(v * 100) + "%"; });
+    rows.waitMax = sliderRow("停留最久(秒)", "waitAtDestinationMax", 0, 120, 1, function (v) { return Math.round(v) + "s"; });
+    rows.legScale = sliderRow("额外在家等待", "extraLegWaitScale", 0, 2, 0.05, function (v) { return Math.round(v * 100) + "%"; });
     panel.appendChild(rows.legScale.row);
-    rows.ndScale = sliderRow("无车位重睡倍率", "noDestRetryScale", 0.1, 2, 0.05, function (v) { return Math.round(v * 100) + "%"; });
+    rows.ndScale = sliderRow("无车位重试等待", "noDestRetryScale", 0.1, 2, 0.05, function (v) { return Math.round(v * 100) + "%"; });
     panel.appendChild(rows.ndScale.row);
-    panel.appendChild(el("div", "opf-hint", "想车多出门：点“车流优先”，或把“腿间额外等待”调到 0%。正常难度默认额外加10-20s等待，清零后居民明显更愿意出门。"));
+    panel.appendChild(el("div", "opf-hint", "说明：「额外在家等待」是基础休息外额外多待在家的时间（正常难度默认约10~20秒），调到0%即取消额外等待、休息完立刻出门；「无车位重试等待」是找不到目的地或空车位后，重新尝试前等待的时间比例。想街上车多直接点「车流优先」。"));
     panel.appendChild(rows.waitMax.row);
 
     // --- Speed ---
