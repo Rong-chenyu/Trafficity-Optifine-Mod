@@ -1,0 +1,113 @@
+{
+  "//": "Trafficity Optifine Mod 配置。改完配置后重新运行 launcher/InstallMod.ps1 重建 app.asar.modded 生效。",
+  "version": 1,
+  "workerCounts": {
+    "car": 4,
+    "pathfinding": 2,
+    "happiness": 2,
+    "//": "原版 car=3, pathfinding=2, happiness=2。每个 worker 有独立 V8 堆，太多会推高提交内存（OOM 主因之一）。4/2/2 是 FPS 与内存的折中。"
+  },
+  "carWorker": {
+    "deadlockCheckIntervalSeconds": 5,
+    "//": "v2.23: OOM 缓解。v2.22 恢复原版车流(rest 8-25)导致路上车太多、内存压力接近提交上限(33.7GB)而 OOM。恢复到平衡值(rest 20-60, wait 4-12)。根治请重启电脑(页面文件已设 16GB/32GB)。",
+    "parkingDeadlockTeleportFrames": 120,
+    "restAtHomeMin": 8,
+    "restAtHomeMax": 25,
+    "waitAtDestinationMin": 2,
+    "waitAtDestinationMax": 8,
+    "offScreenSpeedFloor": 0.6,
+    "//offScreenSpeedFloor": "屏外车(zone>0)速度下限=最高速x此值。防止屏外车因硬锁数不足被 updateSpeedFromLevel2LockCount 归零而堵在区带边缘。调大=屏外车更快(更早进入视口)，调小=更省模拟。",
+    "zone0RecoverySpeedFloor": 0.4,
+    "//zone0RecoverySpeedFloor": "视口内(zone0)车若硬锁数<=4(刚进入视口、锁未补齐)的速度下限=最高速x此值。防止车刚进视口就定住。真堵车不受影响(堵车车硬锁数>=5)。"
+  },
+  "trafficLight": {
+    "enabled": true,
+    "penaltySeconds": 4,
+    "//": "v2.15: 恢复红绿灯惩戒(4s)。堵车不在快速路，红绿灯惩戒不背锅。"
+  },
+  "highway": {
+    "enabled": true,
+    "speedMult": 2.5,
+    "//": "v2.18: 按真实车道数(胶合链BFS)划分。>=3车道=快速路(2.5x)；==2车道=次快速路(1.5x)。",
+    "secondarySpeedMult": 1.5
+  },
+  "parkingRelocate": {
+    "enabled": true,
+    "//": "v2.8: 停车位满时不再堵路。先找最近同类建筑(同 buildingCategory)的空车位直接停过去；同类全满则传送回家。防止办公楼/商业楼车位满时车堵在路上引发交通堵塞。"
+  },
+  "queue": {
+    "congestionPenaltyMult": 6,
+    "rerouteStoppedSeconds": 60,
+    "rerouteCooldownSeconds": 30,
+    "//": "v2.18: 恢复 stuck-reroute(60s+极低预算1/60帧)，解决堵在一个位置不动。"
+  },
+  "waitForCycle": {
+    "maxChainLength": 64,
+    "//": "v2.9: 死锁检测链式遍历上限(原1024→64)。长排队时不再 O(N^2) 遍历，配合随机抖动消除 5s 同步卡顿。检测间隔仍由 carWorker.deadlockCheckIntervalSeconds 控制。"
+  },
+  "laneChange": {
+    "checkIntervalMult": 1,
+    "//": "v2.11: checkIntervalMult 0.5→1.0 恢复原版变道检测频率（v2.9 翻倍导致 car-worker 每帧负载上升）。"
+  },
+  "jsFlags": {
+    "maxOldSpaceSizeMb": 2048,
+    "maxSemiSpaceSizeMb": 128,
+    "exposeGc": true,
+    "//": "v2.28: 老年代上限 2560→2048MB。崩溃日志显示 heap 1679→1843MB 后 render-process-gone(oom)——提交内存(commit)耗尽被系统杀死。上限调低后 V8 在 ~1.8GB 就用增量+并发标记主动GC,把 heap 压回安全区,避免继续涨到提交上限。年轻代128MB、--expose-gc 供兜底定期压缩。"
+  },
+  "perfLog": {
+    "enabled": true,
+    "frameGapMs": 120,
+    "workerGapMs": 150,
+    "//": "v2.10: 性能诊断。渲染进程检测到单帧耗时超过 frameGapMs 或 worker 单帧超过 workerGapMs 时，把时间点/内存/GC 信息写入 resources/mod/logs/mod.log，用于定位 3-5s 卡顿根源。调完可设 enabled:false 关闭。"
+  },
+  "autosaveEnabled": false,
+  "autosaveIntervalMs": 600000,
+  "//autosave": "v2.7: autosaveEnabled=false 可完全关闭自动保存（手动保存仍可用）。卡顿主因=自动保存序列化内存尖峰，关掉后不再周期性卡顿。autosaveIntervalMs=间隔毫秒，原版 300000，默认 600000。",
+  "rendererGc": {
+    "intervalSeconds": 15,
+    "thresholdMb": 1700,
+    "hardMb": 1850,
+    "//": "v2.29: 修复 v2.28 的 GC 死锁——_queueGc 用 requestIdleCallback(timeout:3000) 但游戏永不空闲,导致 GC 从不执行、heap 1480→1843MB 后 OOM。v2.29 改为 setTimeout(0) 保证帧间执行。thresholdMb 1100→850(软阈值,8s冷却)、hardMb 1050(硬阈值,4s冷却)、主进程每30s监控>1000MB 远程触发、>1300MB 紧急触发。另有泄漏检测(45s内增长>120MB且>600MB立即回收)。"
+  },
+  "renderer": {
+    "resolution1x": false,
+    "//": "高 DPI 屏上游戏内部以 2x 分辨率渲染（如 2560x1600 -> 5120x3200），GPU 负担大。true = 强制 1x，GPU 负载降 4 倍，画面略糊。若 GPU 是瓶颈（帧率低但 worker 不慢）再开启。"
+  },
+  "saveBackup": {
+    "enabled": true,
+    "intervalMinutes": 10,
+    "roadnetIntervalMinutes": 15,
+    "keepPerSave": 30,
+    "//": "v2.29: 备份间隔 15→2 分钟(崩溃救急优先)。roadnetIntervalMinutes=4:每4分钟额外写一个 roadnet-only 快照(保留路网/建筑/居民,清空车流),崩溃(OOM/render-process-gone)时也会立即写一个,即使最新存档损坏也能保住路网。backups/last_good.txt 记录最近成功快照。enabled=false 可关闭。"
+  },
+  "logging": {
+    "enabled": true,
+    "memoryMonitorSeconds": 30,
+    "//": "每 30 秒记录各进程内存到 resources/mod/logs/mod.log，用于诊断 OOM。"
+  },
+  "viewportCulling": {
+    "enabled": false,
+    "//": "渲染侧视口裁剪：只更新/渲染视口内的车辆精灵，视口外车辆不画。margin=视口外世界单位缓冲，防止边缘弹入。",
+    "margin": 120
+  },
+  "workerViewportCulling": {
+    "enabled": false,
+    "//": "区带LOD：zone0=视口xmarginMult(全模拟+渲染)；zone1..zones=预渲染区(只沿路径移动=路径传送，不做寻路/换道/停车锁/污染，不再堵车)；zone>zones=不渲染区(若outerTeleport开则传送回家停车，彻底退出模拟)。lookaheadMs=按相机移动速度把区带中心前移，提前预计算。8~14个预渲染区。",
+    "marginMult": 1.5,
+    "zones": 8,
+    "zoneStep": 0.5,
+    "outerTeleport": false,
+    "lookaheadMs": 400,
+    "outerStationaryMs": 60000,
+    "teleportMult": 4,
+    "//teleportMult": "v2.3: 预渲染区(zone1..zones)车辆移动距离放大倍数=最高速x此值，实现'路径传送'快速接近视口。调大=屏外车更快进入视口(更'传送')，但可能穿越路口；调小=更接近真实移动。",
+    "offScreenCruiseMult": 1,
+    "//offScreenCruiseMult": "v2.18: 屏外车巡航速度=最高速x此值(不跑锁计算)，配合快速路提速实现\"路径传送\"。"
+  },
+  "roadHardening": {
+    "enabled": true,
+    "minGameTime": 30,
+    "//": "v2.21: 道路硬化。运行中(gameTime>minGameTime 且未暂停)禁止修建/删除道路，必须先暂停。防止路网变化触发全量路由重建(p1 卡顿)。教程世界不受限制。"
+  }
+}

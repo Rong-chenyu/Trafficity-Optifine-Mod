@@ -1,0 +1,73 @@
+﻿{
+  "//": "Trafficity Optifine Mod 配置。改完配置后重新运行 launcher/InstallMod.ps1 重建 app.asar.modded 生效。",
+  "version": 1,
+  "workerCounts": {
+    "car": 3,
+    "pathfinding": 2,
+    "happiness": 2
+  },
+  "carWorker": {
+    "deadlockCheckIntervalSeconds": 1,
+    "parkingDeadlockTeleportFrames": 250,
+    "restAtHomeMin": 8,
+    "restAtHomeMax": 25,
+    "waitAtDestinationMin": 2,
+    "waitAtDestinationMax": 8,
+    "offScreenSpeedFloor": 0.6,
+    "zone0RecoverySpeedFloor": 0.4
+  },
+  "trafficLight": {
+    "enabled": false
+  },
+  "highway": {
+    "enabled": false
+  },
+  "parkingRelocate": {
+    "enabled": false
+  },
+  "queue": {
+    "congestionPenaltyMult": 4,
+    "rerouteStoppedSeconds": 9999,
+    "rerouteCooldownSeconds": 30
+  },
+  "waitForCycle": {
+    "maxChainLength": 1024
+  },
+  "laneChange": {
+    "checkIntervalMult": 1.0
+  },
+  "jsFlags": {
+    "maxOldSpaceSizeMb": 6144,
+    "maxSemiSpaceSizeMb": 128,
+    "exposeGc": true
+  },
+  "perfLog": {
+    "enabled": true,
+    "frameGapMs": 50,
+    "workerGapMs": 30
+  },
+  "autosaveEnabled": false,
+  "autosaveIntervalMs": 600000,
+  "//autosave": "v2.7: autosaveEnabled=false 可完全关闭自动保存（手动保存仍可用）。卡顿主因=自动保存序列化内存尖峰，关掉后不再周期性卡顿。autosaveIntervalMs=间隔毫秒，原版 300000，默认 600000。",
+  "rendererGc": {
+    "intervalSeconds": 3600,
+    "thresholdMb": 99999
+  },
+  "renderer": {
+    "resolution1x": false
+  },
+  "saveBackup": {
+    "enabled": false
+  },
+  "logging": {
+    "enabled": true,
+    "memoryMonitorSeconds": 30
+  },
+  "viewportCulling": {
+    "enabled": false
+  },
+  "workerViewportCulling": {
+    "enabled": false
+  },
+  "minimal": true
+}

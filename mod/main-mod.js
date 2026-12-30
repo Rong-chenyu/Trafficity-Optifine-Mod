@@ -1,0 +1,447 @@
+﻿// Trafficity Optifine Mod - main process module.
+// Loaded by the patched electron/main.js as:
+//   require(path.join(process.resourcesPath, "mod", "main-mod.js"))(app)
+// Runs ONLY when the modded app.asar is active (launched via LaunchModded.ps1).
+// Must never throw uncaught or block the game -> every entry is try/catch'd.
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+const zlib = require("node:zlib");
+
+// v2.29: an empty carPaths blob (deflate of a uint32 count = 0). The vanilla
+// loader only checks that carPaths exists and its count matches cars.length,
+// so a roadnet-only save with cars:[] + this blob loads cleanly.
+const EMPTY_CAR_BLOB = zlib
+  .deflateSync(Buffer.from([0, 0, 0, 0]))
+  .toString("base64");
+
+const RES = process.resourcesPath; // .../Trafficity/resources
+const MOD_DIR = path.join(RES, "mod");
+const LOG_DIR = path.join(MOD_DIR, "logs");
+const BACKUP_DIR = path.join(MOD_DIR, "backups");
+const LOG_FILE = path.join(LOG_DIR, "mod.log");
+
+let cfg = {};
+try {
+  // Strip UTF-8 BOM if present (a text editor writing config.json with a BOM
+  // would otherwise make JSON.parse throw and silently fall back to defaults).
+  const raw = fs.readFileSync(path.join(MOD_DIR, "config.json"), "utf8");
+  cfg = JSON.parse(raw.replace(/^\uFEFF/, ""));
+} catch (e) {
+  // config missing/corrupt -> keep defaults (all features on, safe values)
+}
+
+const CFG = Object.assign(
+  {
+    saveBackup: {
+      enabled: true,
+      intervalMinutes: 5,
+      roadnetIntervalMinutes: 4,
+      keepPerSave: 30,
+    },
+    logging: { enabled: true, memoryMonitorSeconds: 30 },
+  },
+  cfg
+);
+
+const LOG_BUF = [];
+let logFlushTimer = null, logDirReady = false, logWriteInFlight = false;
+function ensureLogDir() { if (logDirReady) return; try { fs.mkdirSync(LOG_DIR, { recursive: true }); } catch (_) {} logDirReady = true; }
+function flushLogBuffer() {
+  if (logWriteInFlight || LOG_BUF.length === 0) return;
+  ensureLogDir();
+  const chunk = LOG_BUF.splice(0, LOG_BUF.length).join("");
+  logWriteInFlight = true;
+  fs.promises.appendFile(LOG_FILE, chunk, "utf8").catch(() => {}).finally(() => { logWriteInFlight = false; if (LOG_BUF.length > 500) flushLogBuffer(); });
+}
+function startLogFlusher() {
+  if (logFlushTimer) return;
+  logFlushTimer = setInterval(flushLogBuffer, 2000);
+  if (logFlushTimer && logFlushTimer.unref) logFlushTimer.unref();
+  ensureLogDir();
+  try { if (fs.statSync(LOG_FILE).size > 32 * 1024 * 1024) fs.truncateSync(LOG_FILE, 0); } catch (_) {}
+}
+function log(...args) {
+  if (!CFG.logging.enabled) return;
+  try {
+    const line = new Date().toISOString() + " [main-mod] " + args.map(String).join(" ") + "\n";
+    LOG_BUF.push(line);
+    if (LOG_BUF.length > 2000) LOG_BUF.splice(0, LOG_BUF.length - 2000);
+    if (LOG_BUF.length >= 120) flushLogBuffer();
+  } catch (_) {}
+}
+
+function getSavesDir(app) {
+  return path.join(app.getPath("userData"), "saves");
+}
+
+// ---- Save backup -----------------------------------------------------------
+// Polls the saves dir; whenever a .sav changes (debounced), copies it to
+// resources/mod/backups/<save>_<timestamp>.sav and prunes old copies.
+function startSaveBackup(app) {
+  if (!CFG.saveBackup.enabled) return;
+  const savesDir = getSavesDir(app);
+  const intervalMs = Math.max(1, CFG.saveBackup.intervalMinutes) * 60 * 1000;
+  const roadnetIntervalMs =
+    Math.max(1, CFG.saveBackup.roadnetIntervalMinutes || 4) * 60 * 1000;
+  const keep = Math.max(1, CFG.saveBackup.keepPerSave);
+  const seen = new Map(); // saveName -> {mtimeMs, size, lastBackup}
+
+  const backupOne = (name, stat) => {
+    try {
+      // v2.30: `now` is used below for the roadnet-snapshot throttle but was
+      // only defined in tick()'s scope -> ReferenceError made the scheduled
+      // roadnet snapshot never run. Define it here, inside backupOne.
+      const now = Date.now();
+      const src = path.join(savesDir, name);
+      fs.mkdirSync(BACKUP_DIR, { recursive: true });
+      const stamp = new Date()
+        .toISOString()
+        .replace(/[:.]/g, "-")
+        .replace("T", "_")
+        .slice(0, 19);
+      const safeName = name.replace(/[^A-Za-z0-9._-]/g, "_");
+      const dst = path.join(BACKUP_DIR, `${safeName}_${stamp}.sav`);
+      fs.promises.copyFile(src, dst).then(() => {
+        log("save backup:", dst, `(${stat.size} bytes)`);
+      }).catch((err) => { log("save copy failed for", name, String(err)); });
+      // prune old backups of this save
+      const prefix = safeName + "_";
+      const files = fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => f.startsWith(prefix) && f.endsWith(".sav"))
+        .sort();
+      while (files.length > keep) {
+        const old = files.shift();
+        try {
+          fs.unlinkSync(path.join(BACKUP_DIR, old));
+        } catch (_) {}
+      }
+      // v2.29: every roadnetIntervalMs (default 4 min) also write a
+      // roadnet-only rescue snapshot (roads/buildings kept, cars cleared).
+      // This is the crash-rescue fallback: even if the latest autosave gets
+      // corrupted by an OOM mid-save, the road network survives.
+      const rk = "roadnetAt:" + name;
+      const lastRn = seen.get(rk) || 0;
+      if (now - lastRn >= roadnetIntervalMs) {
+        seen.set(rk, now);
+        writeRoadnetSnapshot(app, name, stat.size, stat.mtimeMs);
+      }
+    } catch (e) {
+      log("backup failed for", name, String(e));
+    }
+  };
+
+  const tick = () => {
+    try {
+      if (!fs.existsSync(savesDir)) return;
+      for (const name of fs.readdirSync(savesDir)) {
+        if (!name.endsWith(".sav")) continue;
+        const stat = fs.statSync(path.join(savesDir, name));
+        const key = name;
+        const prev = seen.get(key);
+        const now = Date.now();
+        if (
+          prev &&
+          prev.mtimeMs === stat.mtimeMs &&
+          prev.size === stat.size &&
+          now - prev.lastBackup < intervalMs
+        ) {
+          continue;
+        }
+        seen.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, lastBackup: now });
+        backupOne(name, stat);
+      }
+    } catch (e) {
+      log("backup scan error:", String(e));
+    }
+  };
+
+  tick(); // immediate first pass (backs up whatever exists once)
+  setInterval(tick, 10 * 1000); // v2.29: scan every 10s (intervalMinutes gates re-backup)
+  app.on("before-quit", () => {
+    try {
+      tick();
+    } catch (_) {}
+  });
+  log("save backup started ->", BACKUP_DIR);
+}
+
+// ---- Roadnet rescue snapshot (v2.29) -------------------------------------
+// A crash (render-process-gone / OOM) can leave the latest save corrupt or
+// unreadable. This writes a "roadnet-only" save: full version/world/
+// parallelStores (roads, buildings, residents, intersections) but cars:[] and
+// an empty carPaths blob. Verified against the game's unpack/loader: it loads
+// cleanly, so after a crash the player keeps the whole road network and only
+// the cars are gone (they respawn). Cars are disposable; roads are not.
+function roadnetStamp() {
+  return new Date()
+    .toISOString()
+    .replace(/[:.]/g, "-")
+    .replace("T", "_")
+    .slice(0, 19);
+}
+
+const RN_WORKER_SRC = `
+const { parentPort, workerData } = require('worker_threads');
+const fs = require('fs');
+const path = require('path');
+const zlib = require('zlib');
+try {
+  const { src, dst, backupDir, safeName, stamp, emptyBlob, lastGood } = workerData;
+  const buf = fs.readFileSync(src);
+  let raw = buf;
+  if (raw.length >= 2 && raw[0] === 0x1f && raw[1] === 0x8b) raw = zlib.gunzipSync(raw);
+  const obj = JSON.parse(raw.toString('utf8'));
+  const out = { version: obj.version, world: obj.world, parallelStores: obj.parallelStores, cars: [], carPaths: { v: 1, fmt: 'cpp1', data: emptyBlob } };
+  fs.mkdirSync(backupDir, { recursive: true });
+  fs.writeFileSync(dst, zlib.gzipSync(Buffer.from(JSON.stringify(out), 'utf8'), { level: 1 }));
+  if (lastGood) fs.writeFileSync(lastGood, dst + '\n' + new Date().toISOString() + '\n');
+  const prefix = 'roadnet_' + safeName + '_';
+  const files = fs.readdirSync(backupDir).filter((f) => f.startsWith(prefix) && f.endsWith('.sav')).sort();
+  while (files.length > 6) { try { fs.unlinkSync(path.join(backupDir, files.shift())); } catch (_) {} }
+  parentPort.postMessage({ ok: true, dst: dst });
+} catch (e) { parentPort.postMessage({ ok: false, err: String(e) }); }
+`;
+
+const _rnLastMtime = new Map();
+function writeRoadnetSnapshot(app, name, fileSize, mtimeMs) {
+  try {
+    const mtime = mtimeMs || 0;
+    const prevM = _rnLastMtime.get(name) || 0;
+    if (mtime && prevM === mtime) return null; // unchanged since last snapshot
+    _rnLastMtime.set(name, mtime);
+    const { Worker } = require('node:worker_threads');
+    const savesDir = getSavesDir(app);
+    const src = path.join(savesDir, name);
+    const safeName = name.replace(/[^A-Za-z0-9._-]/g, '_');
+    const dst = path.join(BACKUP_DIR, 'roadnet_' + safeName + '_' + roadnetStamp() + '.sav');
+    const w = new Worker(RN_WORKER_SRC, {
+      eval: true,
+      workerData: { src, dst, backupDir: BACKUP_DIR, safeName, stamp: roadnetStamp(), emptyBlob: EMPTY_CAR_BLOB, lastGood: path.join(BACKUP_DIR, 'last_good.txt') },
+    });
+    w.on('message', (m) => {
+      try {
+        if (m && m.ok) log('roadnet snapshot:', m.dst, '(worker thread, cars cleared)');
+        else log('roadnet snapshot failed for', name, m && m.err);
+      } catch (_) {}
+      try { w.terminate(); } catch (_) {}
+    });
+    w.on('error', (err) => { try { log('roadnet worker error:', String(err)); } catch (_) {} });
+    return dst;
+  } catch (e) {
+    log('roadnet snapshot dispatch failed:', String(e));
+    return null;
+  }
+}
+
+// ---- Crash guard / diagnostics --------------------------------------------
+// v2.31: crash-rescue AUTO-RESTORE IS DISABLED.
+// v2.29/v2.30 auto-overwrote the live save with a roadnet-only (cars:[]) crash
+// snapshot on launch, which permanently wiped traffic from saves ("cars
+// disappeared after pressing Start"). The road-network rescue snapshot is still
+// written on a crash (writeRoadnetSnapshot) so nothing is lost, but we NEVER
+// overwrite the live save automatically any more. To restore the road network
+// after a crash, double-click 恢复路网.cmd (manual fallback only).
+function restoreCrashSnapshot(app) {
+  try {
+    const marker = path.join(BACKUP_DIR, "last_good.txt");
+    if (!fs.existsSync(marker)) return;
+    const lines = fs
+      .readFileSync(marker, "utf8")
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const snap = lines[0] || "";
+    if (snap && fs.existsSync(snap)) {
+      log(
+        "crash-rescue snapshot found but auto-restore is DISABLED (v2.31). " +
+          "Live save NOT overwritten. To restore the road network manually, " +
+          "double-click 恢复路网.cmd. Snapshot:",
+        snap
+      );
+    }
+    // Remove the marker so it can't fire again on every launch. The manual
+    // restore script falls back to the newest roadnet_*.sav when it's gone.
+    fs.unlinkSync(marker);
+  } catch (e) {
+    log("auto-restore check failed:", String(e));
+  }
+}
+
+function installCrashGuard(app) {
+  app.on("render-process-gone", (_e, wc, details) => {
+    log(
+      "render-process-gone:",
+      JSON.stringify({
+        reason: details.reason,
+        exitCode: details.exitCode,
+        url: wc && wc.getURL ? wc.getURL() : "",
+      })
+    );
+    // v2.29: OOM crash rescue — immediately write a roadnet-only snapshot of
+    // the newest save so the road network survives a renderer death.
+    try {
+      const savesDir = getSavesDir(app);
+      if (fs.existsSync(savesDir)) {
+        const savs = fs
+          .readdirSync(savesDir)
+          .filter((f) => f.endsWith(".sav"))
+          .map((f) => ({ f, st: fs.statSync(path.join(savesDir, f)) }))
+          .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
+        if (savs.length) {
+          const snap = writeRoadnetSnapshot(app, savs[0].f, savs[0].st.size);
+          if (snap) log("crash rescue: wrote roadnet snapshot", snap);
+        }
+      }
+    } catch (e) {
+      log("crash rescue failed:", String(e));
+    }
+  });
+  app.on("child-process-gone", (_e, details) => {
+    log(
+      "child-process-gone:",
+      JSON.stringify({
+        type: details.type,
+        reason: details.reason,
+        exitCode: details.exitCode,
+        serviceName: details.serviceName,
+      })
+    );
+  });
+  process.on("uncaughtException", (err) => {
+    log("uncaughtException:", String((err && err.stack) || err));
+  });
+  process.on("unhandledRejection", (reason) => {
+    log("unhandledRejection:", String(reason));
+  });
+  log("crash guard installed");
+}
+
+// ---- Memory monitor --------------------------------------------------------
+function startMemoryMonitor() {
+  const secs = Math.max(5, CFG.logging.memoryMonitorSeconds || 30);
+  const fmt = (n) => (n / 1024 / 1024).toFixed(0) + "MB";
+  const logMem = () => {
+    try {
+      const mu = process.memoryUsage();
+      let parts = [`main rss=${fmt(mu.rss)} heap=${fmt(mu.heapUsed)}/${fmt(mu.heapTotal)}`];
+      // app.getAppMetrics() -> per-process memory for main/renderer/gpu/utility/workers
+      try {
+        const metrics = app.getAppMetrics();
+        if (metrics && metrics.length) {
+          const byType = {};
+          for (const m of metrics) {
+            const t = m.type || "unknown";
+            const ws = (m.memory && m.memory.workingSetSize) || 0;
+            const priv = (m.memory && m.memory.privateBytes) || 0;
+            if (!byType[t]) byType[t] = { count: 0, ws: 0, priv: 0 };
+            byType[t].count += 1;
+            byType[t].ws += ws;
+            byType[t].priv += priv;
+          }
+          for (const [t, v] of Object.entries(byType)) {
+            if (t === "main" || t === "Browser") continue;
+            parts.push(`${t}x${v.count}=${fmt(v.ws)}ws/${fmt(v.priv)}priv`);
+          }
+        }
+      } catch (_) {
+        /* app.getAppMetrics may fail in some contexts; main+renderer still logged */
+      }
+      log("mem:", parts.join(" "));
+    } catch (_) {}
+  };
+  logMem();
+  setInterval(logMem, secs * 1000);
+}
+
+// ---- Renderer memory monitor ----------------------------------------------
+// Reads the game window's JS heap via webContents (renderer has no fs access).
+function startRendererMemoryMonitor(app) {
+  const secs = Math.max(5, CFG.logging.memoryMonitorSeconds || 30);
+  let win = null;
+  app.on("browser-window-created", (_e, w) => {
+    win = w;
+  });
+  setInterval(() => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents
+      .executeJavaScript(
+        "({used: performance.memory ? performance.memory.usedJSHeapSize : 0, " +
+          "total: performance.memory ? performance.memory.totalJSHeapSize : 0, " +
+          "limit: performance.memory ? performance.memory.jsHeapSizeLimit : 0})",
+        true
+      )
+      .then((m) => {
+        log(
+          "renderer mem:",
+          `used=${(m.used / 1048576).toFixed(0)}MB`,
+          `total=${(m.total / 1048576).toFixed(0)}MB`,
+          `limit=${(m.limit / 1048576).toFixed(0)}MB`
+        );
+        // v2.29: the renderer's own GC is frame-safe (setTimeout(0) so it runs
+        // between frames). If the heap climbs toward the commit limit, tell the
+        // renderer to collect NOW instead of waiting for its periodic check.
+        const usedMb = m.used / 1048576;
+        if (usedMb > 1850) {
+          win.webContents
+            .executeJavaScript(
+              "window.__trafficityForceGc && window.__trafficityForceGc('main-watch-hard')",
+              true
+            )
+            .catch(() => {});
+          log("renderer mem: HARD GC triggered by main-watch (used>1850MB)");
+        } else if (usedMb > 1600) {
+          win.webContents
+            .executeJavaScript(
+              "window.__trafficityForceGc && window.__trafficityForceGc('main-watch')",
+              true
+            )
+            .catch(() => {});
+          log("renderer mem: GC triggered by main-watch (used>1600MB)");
+        }
+      })
+      .catch(() => {});
+  }, secs * 1000);
+}
+
+// ---- Renderer perf log (v2.10) -------------------------------------------
+// Renderer (and car workers via the renderer) send perf events over IPC;
+// we append them to mod.log so the 3-5s stutter source can be pinpointed.
+function startPerfLog() {
+  try {
+    const { ipcMain } = require("electron");
+    let perfTokens = 25, perfDropped = 0;
+    setInterval(() => { perfTokens = 25; if (perfDropped > 0) { log('perf logs rate-limited, dropped:', perfDropped); perfDropped = 0; } }, 1000).unref();
+    ipcMain.on("mod-log", (_event, msg) => {
+      try {
+        const s = String(msg);
+        if (s.startsWith("frame ") || s.startsWith("worker-frame ") || s.startsWith("worker-perf")) { if (perfTokens <= 0) { perfDropped++; return; } perfTokens--; }
+        log("[renderer]", s);
+      } catch (_) {}
+    });
+  } catch (_) {
+    /* no electron ipc -> skip */
+  }
+}
+
+// ---- Entry -----------------------------------------------------------------
+module.exports = function mainMod(app) {
+  try {
+    log("Trafficity Optifine Mod loaded, resourcesPath=", RES);
+    // Restore a pending crash-rescue snapshot first, so the recovered road
+    // network is what subsequent backups (and the player) actually see.
+    restoreCrashSnapshot(app);
+    startSaveBackup(app);
+    installCrashGuard(app);
+    startMemoryMonitor();
+    startRendererMemoryMonitor(app);
+    startPerfLog();
+    startLogFlusher();
+  } catch (e) {
+    try {
+      log("main-mod init error:", String((e && e.stack) || e));
+    } catch (_) {}
+  }
+};

@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+# IDE
+.vscode/
+
+# Game binaries & build artifacts (never redistribute game files)
+*.asar
+*.asar.*
+app.asar*
+_build/
+_orig/
+_check/
+_backup_deploy/
+_extract/
+tools/_router*.js
+tools/_v*_check/
+
+# Backups, logs, saves, rollback copies
+*.bak
+*.bak_*
+*.bak.*
+*.sav
+*.sav.*
+*.log
+*.log.*
+backups/
+logs/
+mod/backups/
+mod/logs/
+mod/config.v*.bak
+last_good*
+
+# Root scratch / analysis scripts & extracted game fragments
+/_*
+
+# Scratch helper tools (keep clean, named build tools in tools/)
+tools/_*
+
+# Machine-specific state & one-off deploy scripts
+deploy_v*.cmd
+deploy_v*.ps1
+.trafficity-path.txt
+launcher/pagefile.reg.bak
+launcher/IncreasePagefile.ps1
+mod/renderer-mod.*.bak
+mod/config.*.bak
+java/
+cpp/
+java/target/
+*.reg
