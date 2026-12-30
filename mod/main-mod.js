@@ -126,7 +126,7 @@ function startSaveBackup(app) {
       const lastRn = seen.get(rk) || 0;
       if (now - lastRn >= roadnetIntervalMs) {
         seen.set(rk, now);
-        writeRoadnetSnapshot(app, name, stat.size, stat.mtimeMs);
+        writeRoadnetSnapshot(app, name, stat.size, stat.mtimeMs, false);
       }
     } catch (e) {
       log("backup failed for", name, String(e));
@@ -152,6 +152,14 @@ function startSaveBackup(app) {
         }
         seen.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, lastBackup: now });
         backupOne(name, stat);
+      }
+      const allSavs = fs.readdirSync(savesDir).filter((f) => f.endsWith('.sav'))
+        .map((f) => ({ f, mt: fs.statSync(path.join(savesDir, f)).mtimeMs }))
+        .sort((a, b) => b.mt - a.mt);
+      if (allSavs.length && allSavs[0].mt !== _lastMarkerMtime) {
+        _lastMarkerMtime = allSavs[0].mt;
+        const st = fs.statSync(path.join(savesDir, allSavs[0].f));
+        writeRoadnetSnapshot(app, allSavs[0].f, st.size, st.mtimeMs, true);
       }
     } catch (e) {
       log("backup scan error:", String(e));
@@ -206,7 +214,8 @@ try {
 `;
 
 const _rnLastMtime = new Map();
-function writeRoadnetSnapshot(app, name, fileSize, mtimeMs) {
+let _lastMarkerMtime = 0;
+function writeRoadnetSnapshot(app, name, fileSize, mtimeMs, updateMarker) {
   try {
     const mtime = mtimeMs || 0;
     const prevM = _rnLastMtime.get(name) || 0;
@@ -219,7 +228,7 @@ function writeRoadnetSnapshot(app, name, fileSize, mtimeMs) {
     const dst = path.join(BACKUP_DIR, 'roadnet_' + safeName + '_' + roadnetStamp() + '.sav');
     const w = new Worker(RN_WORKER_SRC, {
       eval: true,
-      workerData: { src, dst, backupDir: BACKUP_DIR, safeName, stamp: roadnetStamp(), emptyBlob: EMPTY_CAR_BLOB, lastGood: path.join(BACKUP_DIR, 'last_good.txt') },
+      workerData: { src, dst, backupDir: BACKUP_DIR, safeName, stamp: roadnetStamp(), emptyBlob: EMPTY_CAR_BLOB, lastGood: updateMarker ? path.join(BACKUP_DIR, 'last_good.txt') : null },
     });
     w.on('message', (m) => {
       try {
@@ -291,7 +300,10 @@ function installCrashGuard(app) {
           .map((f) => ({ f, st: fs.statSync(path.join(savesDir, f)) }))
           .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
         if (savs.length) {
-          const snap = writeRoadnetSnapshot(app, savs[0].f, savs[0].st.size);
+          let snap = writeRoadnetSnapshot(app, savs[0].f, savs[0].st.size, savs[0].st.mtimeMs, true);
+          for (let k = 1; k < Math.min(3, savs.length); k++) {
+            try { writeRoadnetSnapshot(app, savs[k].f, savs[k].st.size, savs[k].st.mtimeMs, false); } catch (_) {}
+          }
           if (snap) log("crash rescue: dispatched roadnet snapshot task ->", snap);
         }
       }

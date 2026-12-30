@@ -755,6 +755,10 @@ def build_patch_spec(cfg):
     from v236_patch import v236_pairs
     for target, pairs in v236_pairs().items():
         spec.setdefault(target, []).extend(pairs)
+    # [v2.37] chunked Blob JSON serializer for saveGame (prevents V8 cage OOM on save)
+    from v237_patch import v237_pairs
+    for target, pairs in v237_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
     return spec
 
 

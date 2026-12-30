@@ -1,3 +1,10 @@
+## v2.37.1（2026-12-30）保存分块 Blob 序列化 + 防 0 车守卫 + 非破坏性恢复路网
+
+- Crashpad dump 显示 17:21 保存崩溃为 `v8-oom-stack = stringify`、`main-cage ran out of reservation`（剩余 672MB 空闲但最大连续块仅 8MB），与 JS 堆使用量无关。
+- `saveGame` 的 `JSON.stringify(o.saveObject)` 改为递归分块序列化 + 256KB 合并 `new Blob`（V8 笼子外的原生存储），用 MessageChannel 按 25ms 让出；已用真实 `5.sav` 验证与 `JSON.stringify` 逐字节一致。
+- 写盘前守卫：`cars.length === 0` 或 `carPaths.data` 为空时中止保存抛错，杜绝车 worker 异常时把 0 车写进 live 存档。
+- `RestoreRoadnet.ps1` / `恢复路网.cmd` 默认恢复成新槽位（列出快照列表选择），`last_good.txt` 只指向最近修改槽位，崩溃快照覆盖最近 3 个槽位。
+
 ## v2.36.1（2026-12-30）OOM 崩溃修复（V8 堆上限 6GB）与救急快照修复
 
 - 17:04 崩溃日志确认 `render-process-gone reason: oom`（exitCode -536870904），当时物理内存空闲 16GB、页面文件峰值 179MB——根因是 `maxOldSpaceSizeMb=2048`（JS 堆 limit 2432MB）被人为顶破。
