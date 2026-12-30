@@ -149,20 +149,38 @@ function Get-BuildInputStamp {
 }
 
 function Invoke-PythonBuildAsar {
-    param([string]$ScriptPath, [string]$Orig, [string]$OutTmp, [string]$Cfg)
+    param([string]$ScriptPath, [string]$Orig, [string]$OutTmp, [string]$Cfg, [string]$BuildLog)
+    # IMPORTANT: PowerShell functions return everything written to the output
+    # stream. Capture native stdout/stderr into a variable so ONLY our status
+    # string ("OK"/"FAILED"/"NO_PYTHON") is returned, and log output to a file.
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
     $py = Get-Command python -ErrorAction SilentlyContinue
+    $out = ""
+    $code = 0
     if ($py) {
-        & $py.Source $ScriptPath $Orig $OutTmp $Cfg
-        if ($LASTEXITCODE -eq 0) { return "OK" } else { return "FAILED" }
+        $out = & $py.Source $ScriptPath $Orig $OutTmp $Cfg 2>&1 | Out-String
+        $code = $LASTEXITCODE
+    } else {
+        $pyl = Get-Command py -ErrorAction SilentlyContinue
+        if ($pyl) {
+            $out = & $pyl.Source -3 $ScriptPath $Orig $OutTmp $Cfg 2>&1 | Out-String
+            $code = $LASTEXITCODE
+        } else {
+            $ErrorActionPreference = $oldEap
+            return "NO_PYTHON"
+        }
     }
-    $pyl = Get-Command py -ErrorAction SilentlyContinue
-    if ($pyl) {
-        & $pyl.Source -3 $ScriptPath $Orig $OutTmp $Cfg
-        if ($LASTEXITCODE -eq 0) { return "OK" } else { return "FAILED" }
-    }
-    return "NO_PYTHON"
+    $ErrorActionPreference = $oldEap
+    try {
+        if ($BuildLog) { Set-Content -Path $BuildLog -Value $out -Encoding UTF8 }
+    } catch {}
+    if ($code -eq 0) { return "OK" }
+    Write-Host "----- Python build output (last lines) -----" -ForegroundColor Yellow
+    ($out -split "`r?`n") | Select-Object -Last 25 | ForEach-Object { Write-Host $_ }
+    Write-Host "--------------------------------------------" -ForegroundColor Yellow
+    return "FAILED"
 }
-
 function Install-TrafficityMod {
     param(
         [string]$GameDir,
@@ -214,7 +232,7 @@ function Install-TrafficityMod {
         Write-Host "正在从原版构建优化版 app.asar（仅首次或源码更新时执行）..." -ForegroundColor Cyan
         $outTmp = $modded + ".building.tmp"
         if (Test-Path $outTmp) { Remove-Item $outTmp -Force -ErrorAction SilentlyContinue }
-        $res = Invoke-PythonBuildAsar -ScriptPath $pyScript -Orig $orig -OutTmp $outTmp -Cfg $cfg
+        $buildLogPath = Join-Path $modTarget "logs\build-last.log"; $res = Invoke-PythonBuildAsar -ScriptPath $pyScript -Orig $orig -OutTmp $outTmp -Cfg $cfg -BuildLog $buildLogPath
         if ($res -ne "OK") {
             if (Test-Path $outTmp) { Remove-Item $outTmp -Force -ErrorAction SilentlyContinue }
             if ($res -eq "NO_PYTHON" -and (Test-Path $modded)) {
