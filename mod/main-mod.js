@@ -197,7 +197,7 @@ try {
   const out = { version: obj.version, world: obj.world, parallelStores: obj.parallelStores, cars: [], carPaths: { v: 1, fmt: 'cpp1', data: emptyBlob } };
   fs.mkdirSync(backupDir, { recursive: true });
   fs.writeFileSync(dst, zlib.gzipSync(Buffer.from(JSON.stringify(out), 'utf8'), { level: 1 }));
-  if (lastGood) fs.writeFileSync(lastGood, dst + '\n' + new Date().toISOString() + '\n');
+    if (lastGood) fs.writeFileSync(lastGood, dst + String.fromCharCode(10) + new Date().toISOString() + String.fromCharCode(10));
   const prefix = 'roadnet_' + safeName + '_';
   const files = fs.readdirSync(backupDir).filter((f) => f.startsWith(prefix) && f.endsWith('.sav')).sort();
   while (files.length > 6) { try { fs.unlinkSync(path.join(backupDir, files.shift())); } catch (_) {} }
@@ -292,7 +292,7 @@ function installCrashGuard(app) {
           .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
         if (savs.length) {
           const snap = writeRoadnetSnapshot(app, savs[0].f, savs[0].st.size);
-          if (snap) log("crash rescue: wrote roadnet snapshot", snap);
+          if (snap) log("crash rescue: dispatched roadnet snapshot task ->", snap);
         }
       }
     } catch (e) {

@@ -50,7 +50,7 @@
     "//": "v2.11: checkIntervalMult 0.5→1.0 恢复原版变道检测频率（v2.9 翻倍导致 car-worker 每帧负载上升）。"
   },
   "jsFlags": {
-    "maxOldSpaceSizeMb": 2048,
+    "maxOldSpaceSizeMb": 6144,
     "maxSemiSpaceSizeMb": 128,
     "exposeGc": true,
     "//": "v2.28: 老年代上限 2560→2048MB。崩溃日志显示 heap 1679→1843MB 后 render-process-gone(oom)——提交内存(commit)耗尽被系统杀死。上限调低后 V8 在 ~1.8GB 就用增量+并发标记主动GC,把 heap 压回安全区,避免继续涨到提交上限。年轻代128MB、--expose-gc 供兜底定期压缩。"

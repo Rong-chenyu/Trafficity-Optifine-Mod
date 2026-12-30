@@ -1,3 +1,10 @@
+## v2.36.1（2026-12-30）OOM 崩溃修复（V8 堆上限 6GB）与救急快照修复
+
+- 17:04 崩溃日志确认 `render-process-gone reason: oom`（exitCode -536870904），当时物理内存空闲 16GB、页面文件峰值 179MB——根因是 `maxOldSpaceSizeMb=2048`（JS 堆 limit 2432MB）被人为顶破。
+- `config.json` `maxOldSpaceSizeMb` 2048→6144 并重建 `app.asar.modded`（验证 `--max-old-space-size=6144` 已写入 `electron/main.js`）。
+- 修复 `main-mod.js` 的 `RN_WORKER_SRC` 子线程换行转义 SyntaxError（改用 `String.fromCharCode(10)`），已用真实存档端到端验证通过；快照成功日志改为 worker 回调确认后才输出。
+- F6 文案去直译：改为「额外在家等待」「无车位重试等待」「在家最久」「停留最久」。
+
 ﻿# Trafficity Optifine Mod
 
 针对 Steam 游戏 **Trafficity**（Electron + Pixi.js v8，AppID 5185750）的性能优化
