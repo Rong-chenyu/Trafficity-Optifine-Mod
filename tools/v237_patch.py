@@ -87,7 +87,7 @@ JT_OLD = (
 )
 JT_NEW = (
     "o=(e,t)=>null===e.lastResidentialJourneyType?(()=>{let _r=Math.random();"
-    "return _r<0.35?i.JOURNEY_TYPE_NEARBY_COMMERCIAL:_r<0.7?i.JOURNEY_TYPE_NEARBY_INDUSTRIAL:"
+    "return _r<0.44?i.JOURNEY_TYPE_NEARBY_COMMERCIAL:_r<0.88?i.JOURNEY_TYPE_NEARBY_INDUSTRIAL:"
     "i.JOURNEY_TYPE_ACROSS_MAP})():"
 )
 

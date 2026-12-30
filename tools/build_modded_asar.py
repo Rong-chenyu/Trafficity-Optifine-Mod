@@ -767,6 +767,14 @@ def build_patch_spec(cfg):
     from v239_patch import v239_pairs
     for target, pairs in v239_pairs().items():
         spec.setdefault(target, []).extend(pairs)
+    # [v2.40] bound eu span-tree BFS (2ms) and eh per-route allowed-lanes budget (40ms)
+    from v240_patch import v240_pairs
+    for target, pairs in v240_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
+    # [v2.41] fix Router (main-thread) span-tree leak: releaseReachableLaneSpanTreesFromRoute was a no-op
+    from v241_patch import v241_pairs
+    for target, pairs in v241_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
     return spec
 
 

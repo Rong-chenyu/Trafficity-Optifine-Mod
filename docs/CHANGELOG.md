@@ -1,3 +1,10 @@
+## v2.38.0（2026-12-30）主线程 Router 跨度树泄漏根治（保存/退出 OOM）
+
+- 崩溃转储 `87f3f97c`（18:49:49 保存/退出 OOM）：栈 `join → r → S → c → f → $` 全在主线程 Router；`v8-oom-last-few-messages` 显示 GC 压缩后 JS 堆仍在 1033MB，转储里 2112 块 COMMIT（3377.5MB）、1-16MB×1088 块（≈车辆数）均为 256KB 整数倍的中等外部缓冲 → **外部缓冲泄漏，不是堆泄漏**。
+- 根因：v2.39 只修了 pathfinding-worker / car-worker 的 `k=e=>{}`，**主线程 Router 的 `releaseReachableLaneSpanTreesFromRoute` 仍是空函数 `w=e=>{}`**；主线程每次 `planJourney` 建的 `ReachableLaneSpanTree` 从不归还本模块 `b` 池，池强引用永久持有树与 `laneSectionIds` 数组，外部缓冲持续累积直至 COMMIT 耗尽。
+- `v241_patch.py`（仅 Router）：实现真实 `w(route)` 去重归还 `b.release(_tr)`；`eu` 缓存上限 `ed.size>=5e4` → `500`。`node --check` 通过，锚点唯一性验证通过。
+- 部署：`app.asar.modded` 688125980 字节（备份 v240 为 `app.asar.modded.bak_v241_pre`）。
+
 ## v2.37.2（2026-12-30）跨度池硬泄漏根治 + 寻路队列去重 + 新居民跨区域解锁
 
 - 跨度树释放函数 `k=e=>{}` 原为 no-op 导致池强引用永久持有树与跨度；实现真实去重归还 `L.release`，`planJourney` `finally` 归还 `s.route` 树，`ed` 缓存 5e4→500。

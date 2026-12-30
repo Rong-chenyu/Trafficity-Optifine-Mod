@@ -89,7 +89,7 @@ CW_OLD_PERF = (
 CW_NEW_PERF = (
     "self.postMessage({type:\"perf\",p1:Math.round(_pt1/_ptn),p2:Math.round(_pt2/_ptn),"
     "p3:Math.round(_pt3/_ptn),p4:Math.round(_pt4/_ptn),total:Math.round(performance.now()-_t0),"
-    "pw:(()=>{let _c=0;for(let _i=0;_i<ef.length;_i++)if(ef[_i]&&ef[_i].pathfindingWait)_c++;return _c})(),"
+    "c:ef.length,pw:(()=>{let _c=0;for(let _i=0;_i<ef.length;_i++)if(ef[_i]&&ef[_i].pathfindingWait)_c++;return _c})(),"
     "pr:(globalThis.__opfPfReplies||0),tfms:Math.round(globalThis.__opfTfMs||0)});"
     "globalThis.__opfPfReplies=0;globalThis.__opfTfMs=0;"
 )
@@ -100,7 +100,7 @@ RT_OLD_PERF = (
 )
 RT_NEW_PERF = (
     'modLog("worker-perf p1="+e.data.p1+"ms p2="+e.data.p2+"ms p3="+e.data.p3'
-    '+"ms p4="+e.data.p4+"ms total="+e.data.total+"ms pw="+(e.data.pw||0)'
+    '+"ms p4="+e.data.p4+"ms total="+e.data.total+"ms c="+(e.data.c||0)+" pw="+(e.data.pw||0)'
     '+" pr="+(e.data.pr||0)+" tfms="+(e.data.tfms||0))'
 )
 

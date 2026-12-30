@@ -1,0 +1,57 @@
+【推荐】非常好玩的交通规划游戏，附上我自用的非官方优化模组（大后期城市卡顿治理 + 高速路系统增强）
+
+Trafficity 本身就是一款很耐玩的城市交通沙盒。但城市发展到三四十级、人口和路网起来之后，原版容易出现周期性卡顿、车堵在路口一动不动、甚至保存或黑屏出问题，让人玩得很憋屈。
+所以我用业余时间做了一个非官方的 Forge 式优化模组，解决我自己玩到后期的痛点。放在这里分享给同样被大后期卡顿折磨的玩家，效果因人而异，欢迎试完回来交流反馈。
+
+────────────────────────────
+◆ 这个模组是干什么的？
+── 像 Forge 一样一键运行优化版：双击脚本自动找 Steam 里的游戏目录，自动构建并启动优化版；退出游戏后自动还原原版。平时从 Steam 直接点启动，依然是不含模组的纯净原版，完全不影响你正常玩原版。
+── 治理周期性卡顿和车辆冻结：给交通模拟里的各种维护计算加了时间预算上限，避免单帧算出十几秒把全城时间冻结（车全停住）；把日志改成异步批量写、把备份快照放到后台子线程跑，减少主进程卡顿。
+── 居民更愿意出门了：新增出行意愿相关调节（F6 面板里有「车流优先」预设），还加了寻路等待超时保护，不会再出现回复丢失导致居民永远窝在家里不出门的情况。
+── 开车更顺畅：按真实车道数识别快速路（≥3车道）和次快速（2车道）并提速（倍率可调），带红绿灯惩罚、堵车排队自动改选路线、商业/办公车位满了就近改停或回家。
+── 高速公路系统（含专属 UI）：
+   · 按 H 打开「高速刷子」：左键刷高速、右键取消，可以一次刷通整条连通道路（也可切单段），支持撤销，刷过的标记随存档保存并在重进游戏后生效提速。
+   · 按 U 打开「高速公路控制台」：实时调高速速度倍率、开关标记提速、看标记有没有同步到车辆线程。
+   · 按 F6 打开综合调参面板：实时调节休息/停留、出行意愿、速度倍率、渲染裁剪、道路硬化（运行中修路导致的重算卡顿也有抑制，需先暂停再修路）等。
+── 存档和崩溃兜底：自动备份存档；另外有后台子线程做的「路网快照」（保留你的道路和建筑），万一出事故也能手动把路网救回来，而且绝不会自动覆盖你当前的存档。
+
+────────────────────────────
+◆ 怎么下载安装（免费、源码公开）
+1. 先装好 Python 3（首次运行构建补丁需要，安装时记得勾选 Add to PATH；下载 https://www.python.org/downloads/ ）。
+2. 去 GitHub Release 下载安装包压缩包：
+   https://github.com/Rong-chenyu/Trafficity-Optifine-Mod/releases/tag/v2.36.0
+3. 解压到一个文件夹，双击里面的 Start-TrafficityMod.cmd（或 启动优化版.cmd）即可。第一次会自动备份你的原版文件并在本地构建优化版。
+4. 进游戏后：F6 调参面板、H 高速刷子、U 高速控制台。
+5. 想完全不依赖模组：直接用 Steam 启动游戏就是原版；或运行 launcher/RestoreVanilla.ps1 一键还原。
+
+◆ 安全与说明
+这是玩家自制的非官方模组，与游戏官方无关，也不修改游戏在线/付费内容。所有改动都在你本机文件上本地构建，包里不含任何游戏本体文件。模组自带自动备份，不过还是建议你自己重要存档也留一份。遇到问题欢迎去 GitHub Issues 留言，仓库首页有完整的中英文说明。
+
+────────────────────────────
+
+【Recommended】A great traffic sandbox - plus my unofficial optimization mod (late-game stutter fix, highway tools & QoL)
+
+Trafficity is a genuinely enjoyable city traffic sandbox, but once your city hits mid-to-late game (levels 30-50+), vanilla can suffer from periodic stutters, traffic deadlocking in place, and frustrating save or black-screen crashes.
+I built this unofficial Forge-style mod for my own save to deal with those issues, and decided to share it for free so other city builders can enjoy their late-game cities again. Mileage may vary, feedback welcome!
+
+◆ What the mod does
+- Forge-style one-click launch: a script auto-finds Trafficity in your Steam libraries, builds the mod locally and launches the modded game via Steam. When you quit, it restores vanilla automatically. Launching directly from Steam stays 100% vanilla.
+- Stutter & freeze fixes: hard time budgets on simulation maintenance loops (stops single frames from freezing game time for 10+ seconds and halting all cars), async batched logging, and background-thread backup snapshots to keep the main thread responsive.
+- Happier, more active residents: new travel-willingness controls (try the "Traffic Volume" / 车流优先 preset in the F6 panel) and a pathfinding-wait watchdog that prevents cars from getting stuck at home forever if a pathfinding reply is lost.
+- Smoother traffic: real lane-count detection for highways (3+ lanes) and secondary fast roads (2 lanes) with adjustable speed multipliers, traffic light penalties, congestion-based rerouting, and smart relocation when office/shop parking is full.
+- Highway tools (with dedicated UI):
+  - Press H for the Highway Brush: paint highways (LMB) or erase (RMB) with whole-connected-road detection, single-segment mode and undo. Marks persist in your save file.
+  - Press U for the Highway Console: adjust highway speed multipliers live and verify marks are synced to car workers.
+  - Press F6 for the tuning panel: adjust home rest/trip willingness, speed multipliers, render culling, road hardening, traffic light penalties and more in real time.
+- Save & crash safety nets: automatic save backups plus road-network rescue snapshots (roads/buildings preserved) created on a background thread. Snapshots never overwrite your live saves automatically.
+
+◆ How to get it (free, source code public)
+1. Install Python 3 first (needed for the first local build; check "Add to PATH" during install): https://www.python.org/downloads/
+2. Download the zip from GitHub Releases:
+   https://github.com/Rong-chenyu/Trafficity-Optifine-Mod/releases/tag/v2.36.0
+3. Extract it anywhere and double-click Start-TrafficityMod.cmd (or 启动优化版.cmd). The first run backs up your pristine game archive and builds the modded version locally.
+4. In game: F6 tuning panel, H highway brush, U highway console.
+5. Want pure vanilla anytime? Just launch from Steam directly, or run launcher/RestoreVanilla.ps1.
+
+◆ Disclaimer
+Unofficial fan-made mod, not affiliated with the game's developers. Built locally on your own game copy (no game files redistributed). Automatic backups are included, but keeping your own save backup is always good practice. Bug reports and feedback are welcome on GitHub Issues.
