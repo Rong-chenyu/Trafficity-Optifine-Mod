@@ -132,6 +132,11 @@ Trafficity_optifinemod/
 
 **工作原理**：主线程每帧把相机位置/缩放/速度/区带配置写入共享缓冲（SharedArrayBuffer），car worker 读取后按区带分级模拟：zone0 全模拟，预渲染区只沿路径移动（路径传送），最外圈可传送回家停车；渲染循环 `syncCarGraphicsFromMetadata` 只更新视口内的精灵。车辆总数不变、存档不变，只是"看不见的地方从简"。
 
+## v2.36 启动器修复（PowerShell 返回值污染）
+
+- 修复 `Invoke-PythonBuildAsar` 中 Python 的 stdout 被 PowerShell 并入函数返回值、导致构建成功却被误判为失败的 bug。
+- Python 输出现在捕获并写入游戏 `resources/mod/logs/build-last.log`，若构建失败会在控制台直接打印真实报错末尾。
+
 ## v2.36（2026-12-30）居民出行意愿 + 寻路等待看门狗 + GitHub 发布版自动查找 Steam 启动器
 
 **注意：v2.36 的游戏侧改动已构建并暂存验证，但因用户当时正在游戏，未覆盖运行中的游戏文件。**
