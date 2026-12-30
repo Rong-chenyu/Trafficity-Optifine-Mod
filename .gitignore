@@ -10,6 +10,8 @@ __pycache__/
 *.asar.*
 app.asar*
 _build/
+_build_release/
+
 _orig/
 _check/
 _backup_deploy/
