@@ -20,6 +20,7 @@ const RES = process.resourcesPath; // .../Trafficity/resources
 const MOD_DIR = path.join(RES, "mod");
 const LOG_DIR = path.join(MOD_DIR, "logs");
 const BACKUP_DIR = path.join(MOD_DIR, "backups");
+const RESCUE_DIR = path.join(MOD_DIR, "rescues");
 const LOG_FILE = path.join(LOG_DIR, "mod.log");
 
 let cfg = {};
@@ -37,7 +38,7 @@ const CFG = Object.assign(
     saveBackup: {
       enabled: true,
       intervalMinutes: 5,
-      roadnetIntervalMinutes: 4,
+      roadnetIntervalMinutes: 2,
       keepPerSave: 30,
     },
     logging: { enabled: true, memoryMonitorSeconds: 30 },
@@ -291,6 +292,12 @@ function installCrashGuard(app) {
     );
     // v2.29: OOM crash rescue — immediately write a roadnet-only snapshot of
     // the newest save so the road network survives a renderer death.
+    // v2.38.1: the async worker snapshot can be lost if the main process exits
+    // right after render-process-gone (OOM kill). So we FIRST synchronously
+    // copy the newest raw .sav + the newest full backup into RESCUE_DIR, then
+    // dispatch the async roadnet snapshot as before. Sync copies never depend
+    // on the event loop surviving another tick, so at least one intact save
+    // always lands on disk the instant the renderer dies.
     try {
       const savesDir = getSavesDir(app);
       if (fs.existsSync(savesDir)) {
@@ -300,6 +307,8 @@ function installCrashGuard(app) {
           .map((f) => ({ f, st: fs.statSync(path.join(savesDir, f)) }))
           .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
         if (savs.length) {
+          // v2.38.1: synchronous raw-save rescue (fast, survives process exit).
+          emergencySyncRescue(app, savs[0].f, savs[0].st.size);
           let snap = writeRoadnetSnapshot(app, savs[0].f, savs[0].st.size, savs[0].st.mtimeMs, true);
           for (let k = 1; k < Math.min(3, savs.length); k++) {
             try { writeRoadnetSnapshot(app, savs[k].f, savs[k].st.size, savs[k].st.mtimeMs, false); } catch (_) {}
@@ -329,6 +338,51 @@ function installCrashGuard(app) {
     log("unhandledRejection:", String(reason));
   });
   log("crash guard installed");
+}
+
+// ---- v2.38.1: synchronous crash rescue ------------------------------------
+// Copies the newest raw .sav AND the newest intact full backup for the same
+// slot into resources/mod/rescues/ using fs.copyFileSync. Unlike the async
+// roadnet snapshot worker, this completes even if the main process is being
+// torn down right after the renderer OOMs. The road network is what the player
+// asked to keep; the raw copy is the strongest guarantee we can write.
+function emergencySyncRescue(app, name, size) {
+  try {
+    fs.mkdirSync(RESCUE_DIR, { recursive: true });
+    const stamp = new Date()
+      .toISOString()
+      .replace(/[:.]/g, "-")
+      .replace("T", "_")
+      .slice(0, 19);
+    const safeName = name.replace(/[^A-Za-z0-9._-]/g, "_");
+    const savesDir = getSavesDir(app);
+    const src = path.join(savesDir, name);
+    const dst = path.join(RESCUE_DIR, `emergency_${safeName}_${stamp}.sav`);
+    fs.copyFileSync(src, dst);
+    log("crash rescue: raw save held ->", dst, `(${size || 0} bytes)`);
+
+    // Also hold the newest INTACT full backup for this slot (the live save may
+    // have been mid-write when the renderer died, so its raw bytes can be
+    // corrupt). Backups are named <slot>_<timestamp>.sav.
+    try {
+      const prefix = safeName + "_";
+      const fulls = fs
+        .readdirSync(BACKUP_DIR)
+        .filter((f) => f.startsWith(prefix) && f.endsWith(".sav") && f.indexOf("roadnet_") !== 0)
+        .sort()
+        .reverse();
+      if (fulls.length) {
+        const srcB = path.join(BACKUP_DIR, fulls[0]);
+        const dstB = path.join(RESCUE_DIR, `backup_${safeName}_${stamp}.sav`);
+        fs.copyFileSync(srcB, dstB);
+        log("crash rescue: newest intact backup held ->", dstB);
+      }
+    } catch (_) {}
+    return dst;
+  } catch (e) {
+    try { log("crash rescue sync failed:", String(e)); } catch (_) {}
+    return null;
+  }
 }
 
 // ---- Memory monitor --------------------------------------------------------
