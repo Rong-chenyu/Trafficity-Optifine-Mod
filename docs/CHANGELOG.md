@@ -1,3 +1,9 @@
+## v2.37.2（2026-12-30）跨度池硬泄漏根治 + 寻路队列去重 + 新居民跨区域解锁
+
+- 跨度树释放函数 `k=e=>{}` 原为 no-op 导致池强引用永久持有树与跨度；实现真实去重归还 `L.release`，`planJourney` `finally` 归还 `s.route` 树，`ed` 缓存 5e4→500。
+- `v238_patch.py`：寻路 MessagePort 收件批内按 `requestId` 去重 + 15ms/6000 节点附近 BFS 预算 + 20s 超时 1.5~3.5s 随机退避；`worker-perf` 增 `pw/pr/tfms` 监控。
+- `v237_patch.py` 增加新居民首次出行 30% 跨区域选择，打破只试附近的死循环；`noDestRetryScale` 默认 0.4。
+
 ## v2.37.1（2026-12-30）保存分块 Blob 序列化 + 防 0 车守卫 + 非破坏性恢复路网
 
 - Crashpad dump 显示 17:21 保存崩溃为 `v8-oom-stack = stringify`、`main-cage ran out of reservation`（剩余 672MB 空闲但最大连续块仅 8MB），与 JS 堆使用量无关。

@@ -127,8 +127,12 @@ function Get-BuildInputStamp {
         "tools\build_modded_asar.py",
         "tools\v233_patch.py",
         "tools\v234_patch.py",
-        "tools\v236_patch.py",
+        "tools\v236_patch.py",
+
         "tools\v237_patch.py",
+
+        "tools\v238_patch.py",
+        "tools\v239_patch.py",
         "mod\config.json",
         "mod\VERSION"
     )

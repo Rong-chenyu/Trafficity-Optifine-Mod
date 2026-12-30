@@ -20,7 +20,7 @@
     restAtHomeMin: 8,
     restAtHomeMax: 25,
     extraLegWaitScale: 1,
-    noDestRetryScale: 1,
+    noDestRetryScale: 0.4,
     waitAtDestinationMin: 2,
     waitAtDestinationMax: 8,
     offScreenSpeedFloor: 0.6,

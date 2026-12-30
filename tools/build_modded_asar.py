@@ -759,6 +759,14 @@ def build_patch_spec(cfg):
     from v237_patch import v237_pairs
     for target, pairs in v237_pairs().items():
         spec.setdefault(target, []).extend(pairs)
+    # [v2.38] pathfinding queue dedupe + nearby BFS budget + anti retry-storm backoff
+    from v238_patch import v238_pairs
+    for target, pairs in v238_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
+    # [v2.39] fix span-tree pool leak (no-op release -> real release) + small ed cache
+    from v239_patch import v239_pairs
+    for target, pairs in v239_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
     return spec
 
 

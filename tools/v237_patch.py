@@ -76,6 +76,26 @@ NEW_SAVE = (
 
 ROUTER_PAIRS = [(OLD_SAVE, NEW_SAVE)]
 
+# New residents (lastResidentialJourneyType == null) used to pick ONLY nearby
+# commercial or nearby industrial (never ACROSS_MAP). If nearby destinations
+# are unreachable or all at capacity, they failed pickDest, re-rested, and
+# never completed a first trip to unlock ACROSS_MAP -> infinite home loop.
+# Include ACROSS_MAP at 30% probability for first trips to break that loop.
+JT_OLD = (
+    "o=(e,t)=>null===e.lastResidentialJourneyType?.5>Math.random()?"
+    "i.JOURNEY_TYPE_NEARBY_COMMERCIAL:i.JOURNEY_TYPE_NEARBY_INDUSTRIAL:"
+)
+JT_NEW = (
+    "o=(e,t)=>null===e.lastResidentialJourneyType?(()=>{let _r=Math.random();"
+    "return _r<0.35?i.JOURNEY_TYPE_NEARBY_COMMERCIAL:_r<0.7?i.JOURNEY_TYPE_NEARBY_INDUSTRIAL:"
+    "i.JOURNEY_TYPE_ACROSS_MAP})():"
+)
+
+CAR_PAIRS = [(JT_OLD, JT_NEW)]
+
 
 def v237_pairs():
-    return {ROUTER_PATH: list(ROUTER_PAIRS)}
+    return {
+        ROUTER_PATH: list(ROUTER_PAIRS),
+        "dist/car-worker.bc2585ab.js": list(CAR_PAIRS),
+    }
