@@ -36,15 +36,21 @@ DOLLAR_OLD = (
 
 # Inject a fast-road skeleton cache + discount. `p` is the world (set in Z).
 # We cache lane counts per laneSectionId in a Map, rebuilt when laneSections
-# identity changes. Fast roads (>=3 lanes) get a 0.55x travel-time discount.
+# identity changes. Fast roads (>=3 lanes) get a single 0.85x travel-time
+# discount PER EDGE (not per token - compounding per-token discounts made fast
+# roads nearly free and caused the Dijkstra search to explode over the whole
+# fast-road network, saturating the pathfinding workers and OOMing the
+# renderer; see crash 05:24:35 render-process-gone oom).
 DOLLAR_NEW = (
     "$=(e,t)=>{if(!0===x[e.id])return;let n=t;"
+    "let _fast=0;"
     "for(let t=0;t<e.tokenIds.length;t++){"
     "let _tok=e.tokenIds[t],_sec=p&&p.laneSections&&p.laneSections[_tok];"
     "let _lanes=_sec&&_sec.lanes?_sec.lanes.length:(_sec&&_sec.roadDefinitionLaneCount?_sec.roadDefinitionLaneCount:0);"
+    "if(_lanes>=3)_fast=1;"
     "n+=(0,u.getJourneyTokenSeconds)(_tok,f);"
-    "if(_lanes>=3)n*=.55;"
     "}"
+    "if(_fast)n*=.85;"
     "K(e.followToLanePoint,e.arriveLanePoint,e.connection,e.id,n)}"
 )
 
