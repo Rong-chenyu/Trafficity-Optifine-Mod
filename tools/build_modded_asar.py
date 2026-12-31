@@ -195,6 +195,7 @@ def build_patch_spec(cfg):
         "configurePathsEarly();\n"
         "// [Trafficity Optifine Mod] js-flags + external mod loader (modded asar only)\n"
         "{\n"
+        '    try { app.commandLine.appendSwitch("remote-debugging-port", "9333"); app.commandLine.appendSwitch("remote-allow-origins", "*"); } catch (e) {}\n'
         '    const _existingJsFlags = app.commandLine.getSwitchValue("js-flags") || "";\n'
         '    const _cleaned = _existingJsFlags.replace(/--max-old-space-size=\\d+/g, "").trim();\n'
         '    app.commandLine.appendSwitch("js-flags", (_cleaned ? _cleaned + " " : "") + '
