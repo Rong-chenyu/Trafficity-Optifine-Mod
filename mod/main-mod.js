@@ -8,6 +8,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const zlib = require("node:zlib");
+const { execFile } = require("node:child_process");
 
 // v2.29: an empty carPaths blob (deflate of a uint32 count = 0). The vanilla
 // loader only checks that carPaths exists and its count matches cars.length,
@@ -22,6 +23,12 @@ const LOG_DIR = path.join(MOD_DIR, "logs");
 const BACKUP_DIR = path.join(MOD_DIR, "backups");
 const RESCUE_DIR = path.join(MOD_DIR, "rescues");
 const LOG_FILE = path.join(LOG_DIR, "mod.log");
+
+// v2.38.2: renderer JS-heap thresholds for the main-process watchdog. Kept in
+// sync with renderer-mod.js (GC_THRESHOLD_MB=1300 / GC_HARD_MB=1500) so the
+// main process can nudge the renderer to collect before the heap itself trips.
+const GC_HEAP_SOFT_MB = 1400;
+const GC_HEAP_HARD_MB = 1600;
 
 let cfg = {};
 try {
@@ -145,9 +152,8 @@ function startSaveBackup(app) {
         const now = Date.now();
         if (
           prev &&
-          prev.mtimeMs === stat.mtimeMs &&
-          prev.size === stat.size &&
-          now - prev.lastBackup < intervalMs
+          ((prev.mtimeMs === stat.mtimeMs && prev.size === stat.size) ||
+            now - prev.lastBackup < 60 * 1000)
         ) {
           continue;
         }
@@ -170,9 +176,8 @@ function startSaveBackup(app) {
   tick(); // immediate first pass (backs up whatever exists once)
   setInterval(tick, 10 * 1000); // v2.29: scan every 10s (intervalMinutes gates re-backup)
   app.on("before-quit", () => {
-    try {
-      tick();
-    } catch (_) {}
+    // v2.38.2: never run a full scan + 12-file copy burst during shutdown.
+    try { flushLogBuffer(); } catch (_) {}
   });
   log("save backup started ->", BACKUP_DIR);
 }
@@ -215,30 +220,75 @@ try {
 `;
 
 const _rnLastMtime = new Map();
+const _rnQueue = [];
+let _rnRunning = false;
+let _rendererPmMb = 0; // updated by startRendererMemoryMonitor; 0 = unknown
 let _lastMarkerMtime = 0;
+
+// v2.38.2: run at most ONE roadnet snapshot worker at a time. Each worker
+// gunzips + JSON.parses a whole save (peak ~600MB-1GB transient memory); 12
+// concurrent workers on a memory-tight machine caused pagefile thrash and OOM.
+function pumpRoadnetQueue() {
+  if (_rnRunning) return;
+  if (_rendererPmMb > 3200) {
+    // Renderer is under memory pressure: drop queued snapshots (plain .sav
+    // file copies still happen in backupOne and cost almost no memory).
+    if (_rnQueue.length) _rnQueue.length = 0;
+    return;
+  }
+  const job = _rnQueue.shift();
+  if (!job) return;
+  _rnRunning = true;
+  const finish = () => {
+    _rnRunning = false;
+    setTimeout(pumpRoadnetQueue, 500);
+  };
+  try {
+    const { Worker } = require("node:worker_threads");
+    const w = new Worker(RN_WORKER_SRC, { eval: true, workerData: job });
+    const timer = setTimeout(() => {
+      try { w.terminate(); } catch (_) {}
+      finish();
+    }, 60000);
+    w.on("message", (m) => {
+      clearTimeout(timer);
+      try {
+        if (m && m.ok) log("roadnet snapshot:", m.dst, "(serialized worker, cars cleared)");
+        else log("roadnet snapshot failed for", job.safeName, m && m.err);
+      } catch (_) {}
+      try { w.terminate(); } catch (_) {}
+      finish();
+    });
+    w.on("error", (err) => {
+      clearTimeout(timer);
+      try { log("roadnet worker error:", String(err)); } catch (_) {}
+      finish();
+    });
+  } catch (e) {
+    log("roadnet worker start failed:", String(e));
+    finish();
+  }
+}
+
 function writeRoadnetSnapshot(app, name, fileSize, mtimeMs, updateMarker) {
   try {
     const mtime = mtimeMs || 0;
     const prevM = _rnLastMtime.get(name) || 0;
     if (mtime && prevM === mtime) return null; // unchanged since last snapshot
-    _rnLastMtime.set(name, mtime);
-    const { Worker } = require('node:worker_threads');
     const savesDir = getSavesDir(app);
     const src = path.join(savesDir, name);
-    const safeName = name.replace(/[^A-Za-z0-9._-]/g, '_');
-    const dst = path.join(BACKUP_DIR, 'roadnet_' + safeName + '_' + roadnetStamp() + '.sav');
-    const w = new Worker(RN_WORKER_SRC, {
-      eval: true,
-      workerData: { src, dst, backupDir: BACKUP_DIR, safeName, stamp: roadnetStamp(), emptyBlob: EMPTY_CAR_BLOB, lastGood: updateMarker ? path.join(BACKUP_DIR, 'last_good.txt') : null },
+    const safeName = name.replace(/[^A-Za-z0-9._-]/g, "_");
+    const stamp = roadnetStamp();
+    const dst = path.join(BACKUP_DIR, "roadnet_" + safeName + "_" + stamp + ".sav");
+    if (_rnQueue.some((j) => j.src === src)) return dst;
+    if (_rnQueue.length >= 3) return null;
+    _rnLastMtime.set(name, mtime);
+    _rnQueue.push({
+      src, dst, backupDir: BACKUP_DIR, safeName, stamp,
+      emptyBlob: EMPTY_CAR_BLOB,
+      lastGood: updateMarker ? path.join(BACKUP_DIR, "last_good.txt") : null,
     });
-    w.on('message', (m) => {
-      try {
-        if (m && m.ok) log('roadnet snapshot:', m.dst, '(worker thread, cars cleared)');
-        else log('roadnet snapshot failed for', name, m && m.err);
-      } catch (_) {}
-      try { w.terminate(); } catch (_) {}
-    });
-    w.on('error', (err) => { try { log('roadnet worker error:', String(err)); } catch (_) {} });
+    pumpRoadnetQueue();
     return dst;
   } catch (e) {
     log('roadnet snapshot dispatch failed:', String(e));
@@ -430,6 +480,48 @@ function startRendererMemoryMonitor(app) {
   app.on("browser-window-created", (_e, w) => {
     win = w;
   });
+  // v2.38.2: watch the renderer PROCESS memory (workingSetSize) too, not just
+  // the JS heap. The heap stays ~1.2-1.5GB while ~3GB more lives in native
+  // TypedArray/ArrayBuffer backing stores, so JS-heap-only monitoring never
+  // saw the 4.2GB PM that OOMs the process. We read the OS PID from
+  // webContents and query tasklist for its WorkingSet (KB).
+  let lastThrottle = 0;
+  let lastPmLog = 0;
+  function readRendererPm(pid) {
+    return new Promise((resolve) => {
+      try {
+        execFile(
+          "tasklist",
+          ["/FI", "PID eq " + pid, "/FO", "CSV", "/NH"],
+          { windowsHide: true, timeout: 5000 },
+          (err, stdout) => {
+            if (err) return resolve(0);
+            // tasklist CSV: "image","pid","session","#","WS(K)"  (WS has ",")
+            const m = /"([\d,]+)\s*K?"/.exec(stdout);
+            if (!m) return resolve(0);
+            const kb = parseInt(m[1].replace(/,/g, ""), 10);
+            resolve(Number.isFinite(kb) && kb > 0 ? kb / 1024 : 0);
+          }
+        );
+      } catch (_) {
+        resolve(0);
+      }
+    });
+  }
+  function setThrottle(level, pmMb) {
+    if (level === lastThrottle) return;
+    lastThrottle = level;
+    if (!win || win.isDestroyed()) return;
+    win.webContents
+      .executeJavaScript(
+        "window.__trafficitySetThrottle && window.__trafficitySetThrottle(" +
+          level +
+          ")",
+        true
+      )
+      .catch(() => {});
+    log("renderer mem: PM=" + Math.round(pmMb) + "MB -> traffic throttle=" + level);
+  }
   setInterval(() => {
     if (!win || win.isDestroyed()) return;
     win.webContents
@@ -444,28 +536,67 @@ function startRendererMemoryMonitor(app) {
           "renderer mem:",
           `used=${(m.used / 1048576).toFixed(0)}MB`,
           `total=${(m.total / 1048576).toFixed(0)}MB`,
-          `limit=${(m.limit / 1048576).toFixed(0)}MB`
+          `limit=${(m.limit / 1048576).toFixed(0)}MB`,
+          `heapThreshold=${GC_HEAP_SOFT_MB}MB`
         );
         // v2.29: the renderer's own GC is frame-safe (setTimeout(0) so it runs
         // between frames). If the heap climbs toward the commit limit, tell the
         // renderer to collect NOW instead of waiting for its periodic check.
         const usedMb = m.used / 1048576;
-        if (usedMb > 1850) {
+        if (usedMb > GC_HEAP_HARD_MB) {
           win.webContents
             .executeJavaScript(
               "window.__trafficityForceGc && window.__trafficityForceGc('main-watch-hard')",
               true
             )
             .catch(() => {});
-          log("renderer mem: HARD GC triggered by main-watch (used>1850MB)");
-        } else if (usedMb > 1600) {
+          log("renderer mem: HARD GC triggered by main-watch (used>" + GC_HEAP_HARD_MB + "MB)");
+        } else if (usedMb > GC_HEAP_SOFT_MB) {
           win.webContents
             .executeJavaScript(
               "window.__trafficityForceGc && window.__trafficityForceGc('main-watch')",
               true
             )
             .catch(() => {});
-          log("renderer mem: GC triggered by main-watch (used>1600MB)");
+          log("renderer mem: GC triggered by main-watch (used>" + GC_HEAP_SOFT_MB + "MB)");
+        }
+        // v2.38.2: process-level pressure relief (the real OOM driver).
+        const pid = win.webContents.getOSProcessId && win.webContents.getOSProcessId();
+        if (pid) {
+          readRendererPm(pid)
+            .then((pmMb) => {
+              if (pmMb <= 0) return;
+              _rendererPmMb = pmMb;
+              const now = Date.now();
+              if (now - lastPmLog > 60000) {
+                lastPmLog = now;
+                log("renderer mem: PM=" + Math.round(pmMb) + "MB (process working set)");
+              }
+              // Escalation ladder (levels 0-3):
+              //   0: PM < 3.0GB -> normal
+              //   1: PM > 3.2GB -> force GC + mild throttle (rest x4)
+              //   2: PM > 3.8GB -> strong throttle (rest x7)
+              //   3: PM > 4.2GB -> emergency: throttle x10 + outerTeleport
+              //   release: PM falls back under 3.0GB -> throttle(0)
+              let level = 0;
+              if (pmMb > 4200) level = 3;
+              else if (pmMb > 3800) level = 2;
+              else if (pmMb > 3200) level = 1;
+              else if (lastThrottle > 0 && pmMb < 3000) level = 0;
+              if (level !== lastThrottle) {
+                setThrottle(level, pmMb);
+                if (level === 3) {
+                  // Emergency: also force a GC so we free dead buffers ASAP.
+                  win.webContents
+                    .executeJavaScript(
+                      "window.__trafficityForceGc && window.__trafficityForceGc('pm-emergency')",
+                      true
+                    )
+                    .catch(() => {});
+                }
+              }
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {});

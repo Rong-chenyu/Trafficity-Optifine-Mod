@@ -161,9 +161,9 @@
       };
       return b;
     };
-    presets.appendChild(mkPreset("车流优先", { restAtHomeMin: 3, restAtHomeMax: 8, waitAtDestinationMin: 1, waitAtDestinationMax: 3, extraLegWaitScale: 0, noDestRetryScale: 0.15 }));
+    presets.appendChild(mkPreset("车流优先", { restAtHomeMin: 1, restAtHomeMax: 4, waitAtDestinationMin: 1, waitAtDestinationMax: 2, extraLegWaitScale: 0, noDestRetryScale: 0.15 }));
     presets.appendChild(mkPreset("平衡", { restAtHomeMin: 8, restAtHomeMax: 25, waitAtDestinationMin: 2, waitAtDestinationMax: 8, extraLegWaitScale: 1, noDestRetryScale: 1 }));
-    presets.appendChild(mkPreset("流畅优先", { restAtHomeMin: 60, restAtHomeMax: 180, waitAtDestinationMin: 8, waitAtDestinationMax: 30, extraLegWaitScale: 2, noDestRetryScale: 1.5 }));
+    presets.appendChild(mkPreset("流畅优先", { restAtHomeMin: 120, restAtHomeMax: 360, waitAtDestinationMin: 15, waitAtDestinationMax: 60, extraLegWaitScale: 2, noDestRetryScale: 1.5 }));
     panel.appendChild(presets);
 
     // Build a slider row
@@ -443,8 +443,14 @@
   // 1480 -> 1843MB in ~98s (log 08:37:30 -> 08:39:08) until the OS killed
   // the renderer with render-process-gone(oom). v2.29 uses setTimeout(0),
   // which is guaranteed to run right after the current task/frame.
-  var GC_THRESHOLD_MB = 1700;   // low watermark -> collect (8s cooldown)
-  var GC_HARD_MB = 1850;       // emergency -> collect (4s cooldown)
+  // v2.38.2: threshold lowered from 1700/1850 -> 1300/1500. The renderer's
+  // JS heap stays ~1.2-1.3GB but the PROCESS (PM) climbs to 4.2GB+ because of
+  // native TypedArray/ArrayBuffer backing stores. Collecting the JS heap
+  // earlier helps the GC find and free dead SharedArrayBuffers, and keeps the
+  // heap far away from the ~4.4GB commit limit so a stutter burst can't push
+  // us over the edge.
+  var GC_THRESHOLD_MB = 1300;   // low watermark -> collect (8s cooldown)
+  var GC_HARD_MB = 1500;       // emergency -> collect (4s cooldown)
   var _gcLastAt = 0;
   var _gcQueued = false;
   var _gcRunning = false;
@@ -512,6 +518,32 @@
     try { _queueGc(true); } catch (e) {}
   };
 
+  // v2.38.2: main process escalates traffic throttling when the PROCESS
+  // memory (workingSetSize) climbs. Level 0 = normal, 1 = mild, 2 = strong,
+  // 3 = emergency (also teleports off-screen cars home). The patched Router
+  // copies cfg.throttleLevel into optifineCfgBuffer[17] every frame, and the
+  // car workers multiply their rest/wait times by (1 + level*3).
+  var _opfUserOuter;
+var _opfEmgUntil;
+window.__trafficitySetThrottle = function (level) {
+    try {
+      level = Math.max(0, Math.min(3, Math.floor(level || 0)));
+      cfg.throttleLevel = level;
+      // Emergency pressure-relief: only temporarily force outerTeleport during
+      // a memory emergency, then restore the player's own choice shortly after.
+      if (_opfUserOuter === undefined || _opfUserOuter === null) _opfUserOuter = !!cfg.outerTeleport;
+      if (level >= 3) {
+        cfg.outerTeleport = true;
+        _opfEmgUntil = Date.now() + 20000;
+      } else if (level === 0) {
+        if (!(_opfEmgUntil && Date.now() < _opfEmgUntil)) {
+          cfg.outerTeleport = _opfUserOuter;
+        }
+      }
+      modLog("throttle set to " + level);
+    } catch (e) {}
+  };
+
   function startPeriodicGc() {
     if (typeof gc !== "function") return;
     var intervalSec = 15;
@@ -575,7 +607,12 @@
             }
           } catch (e2) {}
         });
-        po.observe({ entryTypes: ["gc"] });
+        // v2.38.2: DO NOT observe GC entries. Chromium keeps every GC
+        // PerformanceEntry in a buffer that is never drained, so the
+        // PerformanceObserver itself leaked native memory over hours of
+        // play (a major contributor to the 4.2GB PM). lastGc stays null and
+        // the frame log reports "noGC" - an acceptable trade for stopping
+        // the leak.
       }
     } catch (e) {}
     function tick() {

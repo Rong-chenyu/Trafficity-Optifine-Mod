@@ -5,7 +5,8 @@ Root causes addressed:
   - getExtraLegWaitSeconds ("normal" difficulty adds 10-20s extra home wait)
     and NO_DESTINATION_RETRY (5-20s re-rest when no destination/parking found)
     were NOT controlled by the F6 rest sliders or "车流优先" preset. They now
-    read multipliers from optifineCfgBuffer slots 17 (_cb[17]) and 18 (_cb[18]).
+    read multipliers from optifineCfgBuffer slots 19 (_cb[19]) and 18 (_cb[18])
+    (slot 17 is reserved for throttleLevel in v2.38.2).
   - pathfindingWait had no timestamp or timeout: if a pathfinding reply was
     lost/never came, v() early-returned forever (car stuck at home). Requests
     now stamp __opfWaitStartMs; v() clears a wait older than 12s and nudges
@@ -70,9 +71,9 @@ CAR_PAIRS = [
         "void 0",
     ),
     (
-        "globalThis.__optifineRestUpd&&globalThis.__optifineRestUpd(_cfg[0],_cfg[1],_cfg[2],_cfg[3])",
-        "globalThis.__optifineRestUpd&&globalThis.__optifineRestUpd(_cfg[0],_cfg[1],_cfg[2],_cfg[3]),"
-        "globalThis.__opfExtraLegScale=_cfg[17],globalThis.__opfNoDestScale=_cfg[18]",
+        "globalThis.__optifineRestUpd&&globalThis.__optifineRestUpd(_cfg[0]*_tm,_cfg[1]*_tm,_cfg[2],_cfg[3])",
+        "globalThis.__optifineRestUpd&&globalThis.__optifineRestUpd(_cfg[0]*_tm,_cfg[1]*_tm,_cfg[2],_cfg[3]),"
+        "globalThis.__opfExtraLegScale=_cfg[19],globalThis.__opfNoDestScale=_cfg[18]",
     ),
 ]
 
@@ -80,7 +81,7 @@ ROUTER_PAIRS = [
     (
         "_cb[16]=_m.highwayMarkBoostEnabled===false?0:1",
         "_cb[16]=_m.highwayMarkBoostEnabled===false?0:1,"
-        "_cb[17]=_m.extraLegWaitScale??1,_cb[18]=_m.noDestRetryScale??1",
+        "_cb[19]=_m.extraLegWaitScale??1,_cb[18]=_m.noDestRetryScale??1",
     ),
 ]
 
