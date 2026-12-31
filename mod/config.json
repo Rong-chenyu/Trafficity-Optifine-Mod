@@ -1,4 +1,4 @@
-{
+﻿{
   "//": "Trafficity Optifine Mod 配置。改完配置后重新运行 launcher/InstallMod.ps1 重建 app.asar.modded 生效。",
   "version": 1,
   "workerCounts": {
@@ -8,7 +8,7 @@
     "//": "原版 car=3, pathfinding=2, happiness=2。每个 worker 有独立 V8 堆，太多会推高提交内存（OOM 主因之一）。4/2/2 是 FPS 与内存的折中。"
   },
   "carWorker": {
-    "deadlockCheckIntervalSeconds": 1,
+    "deadlockCheckIntervalSeconds": 2,
     "//": "v2.23: OOM 缓解。v2.22 恢复原版车流(rest 8-25)导致路上车太多、内存压力接近提交上限(33.7GB)而 OOM。恢复到平衡值(rest 20-60, wait 4-12)。根治请重启电脑(页面文件已设 16GB/32GB)。",
     "parkingDeadlockTeleportFrames": 120,
     "restAtHomeMin": 6,
@@ -111,3 +111,4 @@
     "//": "v2.21: 道路硬化。运行中(gameTime>minGameTime 且未暂停)禁止修建/删除道路，必须先暂停。防止路网变化触发全量路由重建(p1 卡顿)。教程世界不受限制。"
   }
 }
+
