@@ -779,10 +779,6 @@ def build_patch_spec(cfg):
     from v243_patch import v243_pairs
     for target, pairs in v243_pairs().items():
         spec.setdefault(target, []).extend(pairs)
-    # [v2.44] path cache (方案F): memoize repeated planJourney results
-    from v244_patch import v244_pairs
-    for target, pairs in v244_pairs().items():
-        spec.setdefault(target, []).extend(pairs)
     return spec
 
 
