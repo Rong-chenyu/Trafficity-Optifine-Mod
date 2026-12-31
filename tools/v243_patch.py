@@ -18,14 +18,14 @@ LOOP_OLD = (
     "U.lanePointLocators[0]={laneSectionId:v[t],pointIndex:L[t]},Z(e,U,n,i)}}"
 )
 
-# Budget: check every 256 dequeues; if >12ms elapsed, stop expanding.
+# Budget: check every 128 dequeues; if >8ms elapsed, stop expanding.
 LOOP_NEW = (
     "let _bT0=performance.now(),_bN=0;"
     "for(;S.getLength()>0;){let t=S.dequeue(),r=y[t];"
     "if(void 0!==r&&!0!==x[t]){if(x[t]=!0,et(t,n)){p=en(t);break}"
     "w=r,M=t,U.id=t,U.connectionIntoThisNode=_[t],"
     "U.lanePointLocators[0]={laneSectionId:v[t],pointIndex:L[t]},Z(e,U,n,i)}"
-    "if(++_bN%256===0&&performance.now()-_bT0>12)break}"
+    "if(++_bN%128===0&&performance.now()-_bT0>8)break}"
 )
 
 
