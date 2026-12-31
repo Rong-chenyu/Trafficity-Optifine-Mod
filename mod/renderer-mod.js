@@ -449,8 +449,8 @@
   // earlier helps the GC find and free dead SharedArrayBuffers, and keeps the
   // heap far away from the ~4.4GB commit limit so a stutter burst can't push
   // us over the edge.
-  var GC_THRESHOLD_MB = 1300;   // low watermark -> collect (8s cooldown)
-  var GC_HARD_MB = 1500;       // emergency -> collect (4s cooldown)
+  var GC_THRESHOLD_MB = 2400;   // low watermark -> collect (8s cooldown)
+  var GC_HARD_MB = 3000;       // emergency -> collect (4s cooldown)
   var _gcLastAt = 0;
   var _gcQueued = false;
   var _gcRunning = false;
@@ -491,10 +491,10 @@
       if (used > GC_THRESHOLD_MB * 1048576) { _doGc("threshold"); return; }
       // Leak detection: grew >120MB in under 45s while above 600MB -> collect.
       // Catches the slow 1480->1843MB climb before it reaches commit limit.
-      if (_lastHeapAt > 0 && used > 600 * 1048576) {
+      if (_lastHeapAt > 0 && used > 1200 * 1048576) {
         var dt = now - _lastHeapAt;
         var grew = used - _lastHeap;
-        if (dt > 0 && dt < 45000 && grew > 120 * 1048576) { _doGc("growth"); return; }
+        if (dt > 0 && dt < 60000 && grew > 500 * 1048576) { _doGc("growth"); return; }
       }
       _lastHeap = used;
       _lastHeapAt = now;

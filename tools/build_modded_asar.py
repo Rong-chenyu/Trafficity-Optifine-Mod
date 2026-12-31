@@ -638,7 +638,7 @@ def build_patch_spec(cfg):
             # (keep normal speed, NO teleport, NO 4x multiplier, NO pathing skip)
             (
                 'if(o>0&&o>=p){let n=e6(i,a);if("walk"===n){if(ek.setCarX(i.residentId,t.x),ek.setCarY(i.residentId,t.y),o-=p,a++,eT.gobbleFirstPathPointWithEffects(e),0===i.path.length||ek.getParkedInGarageBuildingId(i.residentId)){c=!0;break}continue}"stop"===n&&(o=Math.max(0,p-.001))',
-                'if(o>0&&o>=p){let n=_z>0?_e6r(i,a):e6(i,a);if("walk"===n||_z>0){if(ek.setCarX(i.residentId,t.x),ek.setCarY(i.residentId,t.y),o-=p,a++,eT.gobbleFirstPathPointWithEffects(e),0===i.path.length||ek.getParkedInGarageBuildingId(i.residentId)){c=!0;break}continue}"stop"===n&&_z<=0&&(o=Math.max(0,p-.001))',
+                'if(o>0&&o>=p){let n=e6(i,a);if("walk"===n){if(ek.setCarX(i.residentId,t.x),ek.setCarY(i.residentId,t.y),o-=p,a++,eT.gobbleFirstPathPointWithEffects(e),0===i.path.length||ek.getParkedInGarageBuildingId(i.residentId)){c=!0;break}continue}"stop"===n&&(o=Math.max(0,p-.001))',
             ),
             # [v2.35] brush marks delivered directly to car-workers (no laneSections sync)
             ('if("frame"===t)return void tI();if(t&&"object"==typeof t&&t.type){', 'if("frame"===t)return void tI();if(t&&"object"==typeof t&&"optifine-highway-marks"===t.type){try{let _s=Object.create(null),_a=t.ids||[];for(let _i=0;_i<_a.length;_i++)_s[_a[_i]]=1;globalThis.__optifineHwIds=_s;globalThis.__optifineHwCount=_a.length}catch(_he){}return}if(t&&"object"==typeof t&&t.type){'),
@@ -776,12 +776,10 @@ def build_patch_spec(cfg):
     for target, pairs in v241_pairs().items():
         spec.setdefault(target, []).extend(pairs)
     # [v2.43] budget-based search (方案B): cap per-request Dijkstra time
-    from v243_patch import v243_pairs
-    for target, pairs in v243_pairs().items():
-        spec.setdefault(target, []).extend(pairs)
-    # [v2.46] trip-start throttle: cap pathfinding request volume at the source
-    from v246_patch import v246_pairs
-    for target, pairs in v246_pairs().items():
+    # [v2.47] root-cause fix: complete routing results (no mid-search breaks),
+    # bounded s5 repair loop, repair backoff, anti-diagonal-fly movement guard.
+    from v247_patch import v247_pairs
+    for target, pairs in v247_pairs().items():
         spec.setdefault(target, []).extend(pairs)
     return spec
 

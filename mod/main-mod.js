@@ -27,8 +27,8 @@ const LOG_FILE = path.join(LOG_DIR, "mod.log");
 // v2.38.2: renderer JS-heap thresholds for the main-process watchdog. Kept in
 // sync with renderer-mod.js (GC_THRESHOLD_MB=1300 / GC_HARD_MB=1500) so the
 // main process can nudge the renderer to collect before the heap itself trips.
-const GC_HEAP_SOFT_MB = 1400;
-const GC_HEAP_HARD_MB = 1600;
+const GC_HEAP_SOFT_MB = 2400;
+const GC_HEAP_HARD_MB = 3000;
 
 let cfg = {};
 try {
