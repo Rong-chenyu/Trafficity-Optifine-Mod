@@ -542,7 +542,9 @@ window.__trafficitySetThrottle = function (level) {
       if (_opfUserOuter === undefined || _opfUserOuter === null) _opfUserOuter = !!cfg.outerTeleport;
       if (level >= 3) {
         cfg.outerTeleport = true;
-        _opfEmgUntil = Date.now() + 20000;
+        // v2.38.6: keep off-screen cars teleported home longer during a memory
+        // emergency so the renderer PM drops fast (was 20s, too short to help).
+        _opfEmgUntil = Date.now() + 60000;
       } else if (level === 0) {
         if (!(_opfEmgUntil && Date.now() < _opfEmgUntil)) {
           cfg.outerTeleport = _opfUserOuter;

@@ -498,7 +498,11 @@ function startRendererMemoryMonitor(app) {
           (err, stdout) => {
             if (err) return resolve(0);
             // tasklist CSV: "image","pid","session","#","WS(K)"  (WS has ",")
-            const m = /"([\d,]+)\s*K?"/.exec(stdout);
+            // v2.38.6 OOM fix: the old regex /"([\d,]+)\s*K?"/ matched the PID
+            // (or a stray comma) first, so readRendererPm returned ~0 and the
+            // traffic-throttle ladder NEVER engaged -> renderer hit 5.9GB and
+            // render-process-gone(oom). Match the LAST CSV field (working set).
+            const m = /,"([\d,]+)\s*K?"\s*$/.exec(stdout.trim());
             if (!m) return resolve(0);
             const kb = parseInt(m[1].replace(/,/g, ""), 10);
             resolve(Number.isFinite(kb) && kb > 0 ? kb / 1024 : 0);
@@ -580,10 +584,17 @@ function startRendererMemoryMonitor(app) {
               //   3: PM > 4.2GB -> emergency: throttle x10 + outerTeleport
               //   release: PM falls back under 3.0GB -> throttle(0)
               let level = 0;
-              if (pmMb > 4200) level = 3;
-              else if (pmMb > 3800) level = 2;
-              else if (pmMb > 3200) level = 1;
-              else if (lastThrottle > 0 && pmMb < 3000) level = 0;
+              // v2.38.6: raise the ladder. The machine has 31.7GB RAM; the
+              // renderer OOM'd at ~5.9GB PM. Throttle only near the danger
+              // zone so normal play (PM ~3-4GB) is never throttled:
+              //   3: PM > 5.5GB -> emergency (rest x13 + outerTeleport)
+              //   2: PM > 5.0GB -> strong (rest x9)
+              //   1: PM > 4.5GB -> mild (rest x5)
+              //   release: PM falls back under 4.2GB -> throttle(0)
+              if (pmMb > 5500) level = 3;
+              else if (pmMb > 5000) level = 2;
+              else if (pmMb > 4500) level = 1;
+              else if (lastThrottle > 0 && pmMb < 4200) level = 0;
               if (level !== lastThrottle) {
                 setThrottle(level, pmMb);
                 if (level === 3) {
