@@ -137,7 +137,6 @@ function Get-BuildInputStamp {
         "tools\v240_patch.py",
 
         "tools\v241_patch.py",
-        "tools\v242_patch.py",
         "mod\config.json",
         "mod\VERSION"
     )

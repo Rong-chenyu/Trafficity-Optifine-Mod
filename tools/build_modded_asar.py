@@ -775,9 +775,9 @@ def build_patch_spec(cfg):
     from v241_patch import v241_pairs
     for target, pairs in v241_pairs().items():
         spec.setdefault(target, []).extend(pairs)
-    # [v2.42] layered road network (方案A): fast-road skeleton for pathfinding
-    from v242_patch import v242_pairs
-    for target, pairs in v242_pairs().items():
+    # [v2.43] budget-based search (方案B): cap per-request Dijkstra time
+    from v243_patch import v243_pairs
+    for target, pairs in v243_pairs().items():
         spec.setdefault(target, []).extend(pairs)
     return spec
 
