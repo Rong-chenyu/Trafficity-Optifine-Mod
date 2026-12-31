@@ -775,6 +775,10 @@ def build_patch_spec(cfg):
     from v241_patch import v241_pairs
     for target, pairs in v241_pairs().items():
         spec.setdefault(target, []).extend(pairs)
+    # [v2.42] layered road network (方案A): fast-road skeleton for pathfinding
+    from v242_patch import v242_pairs
+    for target, pairs in v242_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
     return spec
 
 
