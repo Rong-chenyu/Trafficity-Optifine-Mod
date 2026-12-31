@@ -24,11 +24,12 @@ const BACKUP_DIR = path.join(MOD_DIR, "backups");
 const RESCUE_DIR = path.join(MOD_DIR, "rescues");
 const LOG_FILE = path.join(LOG_DIR, "mod.log");
 
-// v2.38.2: renderer JS-heap thresholds for the main-process watchdog. Kept in
-// sync with renderer-mod.js (GC_THRESHOLD_MB=1300 / GC_HARD_MB=1500) so the
-// main process can nudge the renderer to collect before the heap itself trips.
-const GC_HEAP_SOFT_MB = 2400;
-const GC_HEAP_HARD_MB = 3000;
+// v2.38.5: renderer JS-heap thresholds for the main-process watchdog. Kept in
+// sync with renderer-mod.js (GC_THRESHOLD_MB=1300 / GC_HARD_MB=1500). v2.47
+// raised these to 2400/3000 which let the renderer heap hit 2.5GB+ before any
+// GC ran -> render-process-gone(oom). Collect early instead.
+const GC_HEAP_SOFT_MB = 1300;
+const GC_HEAP_HARD_MB = 1500;
 
 let cfg = {};
 try {

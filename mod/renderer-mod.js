@@ -449,8 +449,14 @@
   // earlier helps the GC find and free dead SharedArrayBuffers, and keeps the
   // heap far away from the ~4.4GB commit limit so a stutter burst can't push
   // us over the edge.
-  var GC_THRESHOLD_MB = 2400;   // low watermark -> collect (8s cooldown)
-  var GC_HARD_MB = 3000;       // emergency -> collect (4s cooldown)
+  // v2.38.5: revert v2.47's 2400/3000 raise. The renderer's JS heap climbs
+  // 100-400MB/frame during active sim and hits 2400MB within ~30s, so a
+  // 2400MB threshold only fires when the process is already near the ~4.4GB
+  // commit limit -> render-process-gone(oom). Collect early (1300/1500) to
+  // keep the heap far from the limit; the 5-10s GC stutter is far better
+  // than a crash.
+  var GC_THRESHOLD_MB = 1300;   // low watermark -> collect (8s cooldown)
+  var GC_HARD_MB = 1500;       // emergency -> collect (4s cooldown)
   var _gcLastAt = 0;
   var _gcQueued = false;
   var _gcRunning = false;
@@ -489,12 +495,14 @@
       if (now - _gcLastAt < gap) return;
       if (used > GC_HARD_MB * 1048576) { _doGc("hard"); return; }
       if (used > GC_THRESHOLD_MB * 1048576) { _doGc("threshold"); return; }
-      // Leak detection: grew >120MB in under 45s while above 600MB -> collect.
-      // Catches the slow 1480->1843MB climb before it reaches commit limit.
-      if (_lastHeapAt > 0 && used > 1200 * 1048576) {
+      // Leak detection: grew >150MB in under 15s while above 600MB -> collect.
+      // v2.38.5: tightened from v2.47's 500MB/60s/1200MB (too lenient - the
+      // heap grows 400MB in a single frame). Catches the fast climb before it
+      // reaches the commit limit.
+      if (_lastHeapAt > 0 && used > 600 * 1048576) {
         var dt = now - _lastHeapAt;
         var grew = used - _lastHeap;
-        if (dt > 0 && dt < 60000 && grew > 500 * 1048576) { _doGc("growth"); return; }
+        if (dt > 0 && dt < 15000 && grew > 150 * 1048576) { _doGc("growth"); return; }
       }
       _lastHeap = used;
       _lastHeapAt = now;

@@ -1,0 +1,96 @@
+# -*- coding: utf-8 -*-
+"""Root fix for pathfinding queue saturation (version label stays 2.38.4).
+Applied LAST in spec. Per-iteration time budgets + count caps on both
+pathfinding-worker and happiness-worker, anti-retry-storm floors, and gentle
+movement handling (zero home teleports for cars on road).
+"""
+
+PF_PATH = "dist/pathfinding-worker.5992fecf.js"
+HAP_PATH = "dist/happiness-worker.9776af5d.js"
+CW_PATH = "dist/car-worker.bc2585ab.js"
+
+PF_EA_OLD = (
+    "let _eaT0=performance.now(),_eaN=0;for(;S.getLength()>0;){"
+    "if((_eaN&511)===0&&(_eaN>=22000||performance.now()-_eaT0>20))break;_eaN++;"
+)
+PF_EA_NEW = (
+    "let _eaT0=performance.now(),_eaN=0;for(;S.getLength()>0;){"
+    "if(_eaN>=1500||performance.now()-_eaT0>150)break;_eaN++;"
+)
+
+PF_BFS_OLD = "if((R&255)===0&&R>0&&(R>=6000||performance.now()-_erT0>15))break;"
+PF_BFS_NEW = "if(R>=2500||performance.now()-_erT0>15)break;"
+
+HAP_EA_OLD = (
+    "for(;S.getLength()>0;){let t=S.dequeue(),r=y[t];"
+    "if(void 0!==r&&!0!==x[t]){if(x[t]=!0,et(t,n)){p=en(t);break}"
+    "w=r,M=t,U.id=t,U.connectionIntoThisNode=_[t],"
+    "U.lanePointLocators[0]={laneSectionId:v[t],pointIndex:L[t]},Z(e,U,n,i)}}"
+)
+HAP_EA_NEW = (
+    "let _eaT0=performance.now(),_eaN=0;for(;S.getLength()>0;){"
+    "if(_eaN>=2000||performance.now()-_eaT0>10)break;_eaN++;let t=S.dequeue(),r=y[t];"
+    "if(void 0!==r&&!0!==x[t]){if(x[t]=!0,et(t,n)){p=en(t);break}"
+    "w=r,M=t,U.id=t,U.connectionIntoThisNode=_[t],"
+    "U.lanePointLocators[0]={laneSectionId:v[t],pointIndex:L[t]},Z(e,U,n,i)}}"
+)
+
+HAP_BFS_OLD = "try{for(let e=0;e<t.length;e++)ee(t[e]);for(;S.getLength()>0;){let t=S.dequeue(),r=y[t];"
+HAP_BFS_NEW = (
+    "let _erT0=performance.now();try{for(let e=0;e<t.length;e++)ee(t[e]);"
+    "for(;S.getLength()>0;){if(R>=1800||performance.now()-_erT0>8)break;let t=S.dequeue(),r=y[t];"
+)
+
+HAP_J_OLD = "u=0;for(let i=0;i<p.NEARBY_ACCESS_HAPPINESS_SAMPLE_COUNT;i++){"
+HAP_J_NEW = "u=0,_jT0=performance.now();for(let i=0;i<p.NEARBY_ACCESS_HAPPINESS_SAMPLE_COUNT&&performance.now()-_jT0<25;i++){"
+
+HAP_AC_OLD = "for(let o=0;o<l.length;o++){let s=l[o],c=U(e,t,s,n,i,r);"
+HAP_AC_NEW = "for(let o=0,_aT0=performance.now();o<l.length&&performance.now()-_aT0<20;o++){let s=l[o],c=U(e,t,s,n,i,r);"
+
+# Bound span-tree span length in lane sections to prevent combinatorial concatenation blowup
+EH_OLD = "eh=(e,t)=>{let n=k[t],i=C[t],r=w[t],o=T[n],a=T[n+i-1]"
+EH_NEW = "eh=(e,t)=>{if(C[t]>32)return;let n=k[t],i=C[t],r=w[t],o=T[n],a=T[n+i-1]"
+
+
+def v2385_pathfix_pairs():
+    return {
+        PF_PATH: [
+            (PF_EA_OLD, PF_EA_NEW),
+            (PF_BFS_OLD, PF_BFS_NEW),
+            (EH_OLD, EH_NEW),
+        ],
+        HAP_PATH: [
+            (HAP_EA_OLD, HAP_EA_NEW),
+            (HAP_BFS_OLD, HAP_BFS_NEW),
+            (HAP_J_OLD, HAP_J_NEW),
+            (HAP_AC_OLD, HAP_AC_NEW),
+            (EH_OLD, EH_NEW),
+        ],
+        CW_PATH: [
+            (EH_OLD, EH_NEW),
+            (
+                '((0,Z.carIsWaitingForPathfinding)(e)&&n.length<8)||null===r||n.length<3||2!==r.lockLevel||t>=32?"stop":"walk"',
+                '(0,Z.carIsWaitingForPathfinding)(e)||null===r||n.length<3||2!==r.lockLevel||t>=32?"stop":"walk"',
+            ),
+            (
+                'e.carPlan=[{type:"rest at home",timeRemainingIfKnown:a?2:Math.max(3,I())}]',
+                'e.carPlan=[{type:"rest at home",timeRemainingIfKnown:a?2:Math.max(5,I())}]',
+            ),
+            (
+                'x.timeRemainingIfKnown=e;return',
+                'x.timeRemainingIfKnown=Math.max(4,e);return',
+            ),
+            (
+                '} else if (_ms >= 1800 && _now >= (_c.__opfHopNext || 0) && _c.path.length >= 2) {',
+                '} else if (_ms >= 3000 && _now >= (_c.__opfHopNext || 0) && _c.path.length >= 2) {',
+            ),
+            (
+                '_c.__opfHopNext = _now + 1700;',
+                '_c.__opfHopNext = _now + 6000;',
+            ),
+            (
+                'if (_ms >= 5000) {\n          if (_st.tokens >= 1 && !_st.tlb(_c, _now)) {\n            _st.tokens -= 1;\n            _c.__opfSRetry = _now + 1800;\n            if (!_doHop(_c, 24)) _c.__opfST0 = _now;\n          } else if (_st.tokens < 1) { _c.__opfSRetry = _now + 500; }\n        }',
+                'if (_ms >= 5000) {\n          _c.__opfSRetry = _now + 2000;\n          _c.__opfST0 = _now;\n        }',
+            ),
+        ],
+    }

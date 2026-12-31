@@ -67,8 +67,8 @@
   "//autosave": "v2.7: autosaveEnabled=false 可完全关闭自动保存（手动保存仍可用）。卡顿主因=自动保存序列化内存尖峰，关掉后不再周期性卡顿。autosaveIntervalMs=间隔毫秒，原版 300000，默认 600000。",
   "rendererGc": {
     "intervalSeconds": 30,
-    "thresholdMb": 2400,
-    "hardMb": 3000,
+    "thresholdMb": 1300,
+    "hardMb": 1500,
     "//": "v2.29: 修复 v2.28 的 GC 死锁——_queueGc 用 requestIdleCallback(timeout:3000) 但游戏永不空闲,导致 GC 从不执行、heap 1480→1843MB 后 OOM。v2.29 改为 setTimeout(0) 保证帧间执行。thresholdMb 1100→850(软阈值,8s冷却)、hardMb 1050(硬阈值,4s冷却)、主进程每30s监控>1000MB 远程触发、>1300MB 紧急触发。另有泄漏检测(45s内增长>120MB且>600MB立即回收)。"
   },
   "renderer": {
