@@ -1,6 +1,7 @@
 ﻿{
   "//": "Trafficity Optifine Mod 配置。改完配置后重新运行 launcher/InstallMod.ps1 重建 app.asar.modded 生效。",
   "version": 1,
+  "noDestRetryScale": 0.25,
   "workerCounts": {
     "car": 4,
     "pathfinding": 2,

@@ -98,23 +98,42 @@ try {
       _st.cur = (_st.cur + 1) % _n;
       if (!_c) continue;
       let _rid = _c.residentId;
-      if (ek.getParkedInGarageBuildingId(_rid) || ek.getParkedInParkingSpaceLocator(_rid) || 0 === _c.path.length) {
-        _c.__opfSX = void 0;
-        _c.__opfST0 = void 0;
-        _c.__opfSLast = _now;
+      let _pl0 = _c.carPlan && _c.carPlan[0], _pt0 = _pl0 ? _pl0.type : "";
+      let _gar = ek.getParkedInGarageBuildingId(_rid), _psl = ek.getParkedInParkingSpaceLocator(_rid);
+      // Safely parked only: inside a garage, or holding a parking-space locator with empty path and a non-driving plan.
+      // Cars with path.length===0 or stale parking locators stuck on junction/ramp exits are NOT skipped.
+      let _safePark = !!_gar || (!!_psl && 0 === _c.path.length && ("wait at location" === _pt0 || "rest at home" === _pt0));
+      if (_safePark) {
+        _c.__opfSX = void 0; _c.__opfST0 = void 0; _c.__opfEP0 = void 0; _c.__opfSLast = _now;
+        if ("rest at home" === _pt0 && _c.pathfindingWait) {
+          if (!_c.__opfHW0) _c.__opfHW0 = _now;
+          if (_now - _c.__opfHW0 > 12000) {
+            _c.__opfHW0 = _now;
+            try { (0, Z.clearPathfindingWait)(_c); } catch (_hw) {}
+            _pl0.timeRemainingIfKnown = 0.2 + Math.random() * 0.5;
+          }
+        } else { _c.__opfHW0 = void 0; }
         continue;
       }
+      _c.__opfHW0 = void 0;
       _visCars.push(_c);
       let _x = ek.getCarX(_rid), _y = ek.getCarY(_rid);
       if (isNaN(_x) || isNaN(_y)) continue;
-      if (void 0 === _c.__opfSX) {
-        _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _now;
+      if (0 === _c.path.length) {
+        // Empty-path on-road / junction-exit / ramp-exit zombie: track continuously.
+        if (void 0 === _c.__opfEP0) _c.__opfEP0 = _now;
+        _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _c.__opfEP0;
       } else {
-        let _dx = _x - _c.__opfSX, _dy = _y - _c.__opfSY;
-        if (_dx * _dx + _dy * _dy > 25) {
+        _c.__opfEP0 = void 0;
+        if (void 0 === _c.__opfSX) {
           _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _now;
-        } else if (void 0 !== _c.__opfSLast && _now - _c.__opfSLast > 2000) {
-          _c.__opfST0 = _now;
+        } else {
+          let _dx = _x - _c.__opfSX, _dy = _y - _c.__opfSY;
+          if (_dx * _dx + _dy * _dy > 25) {
+            _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _now;
+          } else if (void 0 !== _c.__opfSLast && _now - _c.__opfSLast > 15000) {
+            _c.__opfST0 = _now;
+          }
         }
       }
       _c.__opfSLast = _now;
@@ -199,11 +218,177 @@ try {
 INS_NEW = '}catch(e){tm(t,"stranded-route-repair",e)}}' + STUCK_STEP_JS + '_n1=performance.now();'
 
 
+PF_PATH = "dist/pathfinding-worker.5992fecf.js"
+
+# --- Wide destination fallback inside 7GIKe (reuses its planJourney `en`) ---
+PF_EXPORT_OLD = 'e(t.exports,"planJourney",()=>en),'
+PF_EXPORT_NEW = 'e(t.exports,"planJourney",()=>en),e(t.exports,"optifineWidePick",()=>_wp),'
+
+PF_DEF_OLD = 'V=(e,t,n,i,r,o,a,s)=>Y(e,(0,d.getExitGarageNodes)(e,t),n,i,r,o,a,s),q=(e,t,n,i,r,o,a)=>'
+
+WP_JS = r"""
+_wp = (_road, _msg, _gt, _ls, _cm, _vm, _gen) => {
+  let _t0 = performance.now();
+  try {
+    let _homeId = _msg.homeBuildingId;
+    let _starts = [];
+    try {
+      let _exNodes = null;
+      if (_msg.pickKind === "nearbyVisitorFromSpace" && _msg.parkedLocator !== undefined) {
+        _exNodes = l("gKom7").getExitParkingSpaceNodes(_road, _msg.parkedLocator);
+      } else if (_homeId !== undefined && _homeId !== null) {
+        _exNodes = l("gKom7").getExitGarageNodes(_road, _homeId);
+      }
+      if (_exNodes) {
+        for (let _e = 0; _e < _exNodes.length && _starts.length < 4; _e++) {
+          let _nds = _exNodes[_e] && _exNodes[_e].lanePointLocators;
+          if (_nds && _nds[0] && _road.laneSections[_nds[0].laneSectionId]) {
+            _starts.push({ type: "lane point", locator: { laneSectionId: _nds[0].laneSectionId, pointIndex: _nds[0].pointIndex } });
+          }
+        }
+      }
+    } catch (_se) {}
+    if (!_starts.length) return null;
+
+    let _pool = globalThis.__opfWidePool;
+    if (!_pool || _pool.g !== _gen || _pool.b !== _road.buildings) {
+      _pool = { g: _gen, b: _road.buildings, malls: [], works: [], other: [] };
+      try {
+        let _defs = l("aS4Aq"), _fp = l("7ctnM"), _hvn = l("6hect");
+        for (let _k in _road.buildings) {
+          let _id = Number(_k);
+          if (isNaN(_id) || (_homeId !== undefined && _id === _homeId)) continue;
+          let _bd = _road.buildings[_k];
+          if (!_bd || !_bd.footprint || !_fp.isFootprintValid(_bd.footprint)) continue;
+          let _def = _defs.getBuildingDefinition(_bd.type);
+          if (!_def) continue;
+          let _hasPark = (_def.parkingSpaces && _def.parkingSpaces.length > 0) || _def.parkingGarageEntrance !== undefined;
+          if (!_hasPark) continue;
+          let _it = { id: _id, x: _bd.footprint.centerX || 0, y: _bd.footprint.centerY || 0 };
+          let _cat = _def.buildingCategory;
+          if (_cat === "commercial") _pool.malls.push(_it);
+          else if (_cat === "office" || _cat === "industrial") _pool.works.push(_it);
+          else if (_hvn.buildingHasGetVisitedNeed && _hvn.buildingHasGetVisitedNeed(_bd.type)) _pool.other.push(_it);
+        }
+      } catch (_pe) {}
+      globalThis.__opfWidePool = _pool;
+    }
+
+    let _shuf = arr => {
+      let _r = arr.slice();
+      for (let _i = _r.length - 1; _i > 0; _i--) {
+        let _j = Math.floor(Math.random() * (_i + 1)), _tmp = _r[_i];
+        _r[_i] = _r[_j]; _r[_j] = _tmp;
+      }
+      return _r;
+    };
+    let _cap = bid => {
+      try { return l("fHkbl").getAvailableIncomingVisitorCapacity(_road, bid, _vm); } catch (_ce) { return 1; }
+    };
+    let _reach = bid => {
+      for (let _s = 0; _s < _starts.length && _s < 2; _s++) {
+        try {
+          let _pl = en(_road, _starts[_s], bid, _gt, _ls, _cm, false);
+          if (_pl && _pl.route && _pl.route.length > 0) return true;
+        } catch (_re) {}
+      }
+      return false;
+    };
+
+    // Tier 1+2: full-map malls (commercial) and workplaces (office/industrial) with free capacity.
+    let _mS = _shuf(_pool.malls).slice(0, 28), _wS = _shuf(_pool.works).slice(0, 22), _mix = [], _mi = 0, _wi = 0;
+    while (_mix.length < 50 && (_mi < _mS.length || _wi < _wS.length)) {
+      if (_mi < _mS.length) _mix.push(_mS[_mi++].id);
+      if (_wi < _wS.length) _mix.push(_wS[_wi++].id);
+    }
+    for (let _i = 0; _i < _mix.length; _i++) {
+      if (_i > 0 && performance.now() - _t0 > 22) break;
+      let _bid = _mix[_i];
+      if (_cap(_bid) <= 0) continue;
+      if (_reach(_bid)) return { buildingId: _bid, mode: "wide" };
+    }
+
+    // Tier 3: loop-drive and come back home ("绕一圈回家") - nearest reachable loop buildings first.
+    let _homeB = homeIdOk(_homeId, _road);
+    let _hx = _homeB && _homeB.footprint ? (_homeB.footprint.centerX || 0) : 0;
+    let _hy = _homeB && _homeB.footprint ? (_homeB.footprint.centerY || 0) : 0;
+    let _oth = _shuf(_pool.other.concat(_pool.malls)).slice(0, 40);
+    if (_homeB && _homeB.footprint) {
+      _oth.sort((a, b) => ((a.x - _hx) * (a.x - _hx) + (a.y - _hy) * (a.y - _hy)) - ((b.x - _hx) * (b.x - _hx) + (b.y - _hy) * (b.y - _hy)));
+    }
+    for (let _pass = 0; _pass < 2; _pass++) {
+      for (let _i = 0; _i < Math.min(_oth.length, 10); _i++) {
+        if (performance.now() - _t0 > 38) return null;
+        let _bid = _oth[_i].id;
+        if (_pass === 0 && _cap(_bid) <= 0) continue;
+        if (_reach(_bid)) return { buildingId: _bid, mode: "loop" };
+      }
+    }
+    return null;
+  } catch (_err) {
+    return null;
+  }
+},
+"""
+
+WP_JS = WP_JS.replace("homeIdOk(_homeId, _road)", "(void 0 !== _homeId ? _road.buildings[_homeId] : null)")
+
+PF_DEF_NEW = PF_DEF_OLD.replace(",q=(e,t,n,i,r,o,a)=>", "," + WP_JS.strip().rstrip(",") + ",q=(e,t,n,i,r,o,a)=>")
+
+K_OLD = (
+    'if("nearbyVisitorFromSpace"===t.pickKind){if(void 0===t.parkedLocator||void 0===t.nearbyKind)throw Error("nearbyVisitorFromSpace missing parkedLocator/nearbyKind");'
+    'let i=(0,c.pickDestinationNearbyWithIncomingVisitorCapacity)(I,t.parkedLocator,t.nearbyKind,n,y,x,b,"trip");'
+    'null===i.buildingId&&A(t,i),e.postMessage({type:"pickDest result",requestId:t.requestId,residentId:t.residentId,worldGeneration:t.worldGeneration,buildingId:i.buildingId,'
+    'failureReason:i.failureReason,matchingReachableCount:i.matchingReachableCount,eligibleCount:i.eligibleCount,atCapacityCount:i.atCapacityCount,exitHasNoRoutes:!0===i.exitHasNoRoutes});return}'
+    'if("nearbyVisitorFromGarage"===t.pickKind){if(void 0===t.nearbyKind)throw Error("nearbyVisitorFromGarage missing nearbyKind");'
+    'let i=(0,c.pickDestinationNearbyWithIncomingVisitorCapacityFromGarage)(I,t.homeBuildingId,t.nearbyKind,n,y,x,b,"trip");'
+    'null===i.buildingId&&A(t,i),e.postMessage({type:"pickDest result",requestId:t.requestId,residentId:t.residentId,worldGeneration:t.worldGeneration,buildingId:i.buildingId,'
+    'failureReason:i.failureReason,matchingReachableCount:i.matchingReachableCount,eligibleCount:i.eligibleCount,atCapacityCount:i.atCapacityCount,exitHasNoRoutes:!0===i.exitHasNoRoutes});return}'
+    'throw Error(`Unknown pickDest kind: ${t.pickKind}`)}'
+)
+
+K_NEW = r"""
+if ("nearbyVisitorFromSpace" === t.pickKind) {
+  if (void 0 === t.parkedLocator || void 0 === t.nearbyKind) throw Error("nearbyVisitorFromSpace missing parkedLocator/nearbyKind");
+  let i = (0, c.pickDestinationNearbyWithIncomingVisitorCapacity)(I, t.parkedLocator, t.nearbyKind, n, y, x, b, "trip"), _wide = false;
+  if (null === i.buildingId) {
+    let _w = (0, c.optifineWidePick)(I, t, n, y, x, b, _);
+    if (_w && _w.buildingId) {
+      i = { buildingId: _w.buildingId, failureReason: null, matchingReachableCount: i.matchingReachableCount || 1, eligibleCount: 1, atCapacityCount: 0, exitHasNoRoutes: false };
+      _wide = true;
+    } else { A(t, i); }
+  }
+  e.postMessage({ type: "pickDest result", requestId: t.requestId, residentId: t.residentId, worldGeneration: t.worldGeneration, buildingId: i.buildingId, failureReason: i.failureReason, matchingReachableCount: i.matchingReachableCount, eligibleCount: i.eligibleCount, atCapacityCount: i.atCapacityCount, exitHasNoRoutes: _wide ? false : !0 === i.exitHasNoRoutes });
+  return;
+}
+if ("nearbyVisitorFromGarage" === t.pickKind) {
+  if (void 0 === t.nearbyKind) throw Error("nearbyVisitorFromGarage missing nearbyKind");
+  let i = (0, c.pickDestinationNearbyWithIncomingVisitorCapacityFromGarage)(I, t.homeBuildingId, t.nearbyKind, n, y, x, b, "trip"), _wide = false;
+  if (null === i.buildingId) {
+    let _w = (0, c.optifineWidePick)(I, t, n, y, x, b, _);
+    if (_w && _w.buildingId) {
+      i = { buildingId: _w.buildingId, failureReason: null, matchingReachableCount: i.matchingReachableCount || 1, eligibleCount: 1, atCapacityCount: 0, exitHasNoRoutes: false };
+      _wide = true;
+    } else { A(t, i); }
+  }
+  e.postMessage({ type: "pickDest result", requestId: t.requestId, residentId: t.residentId, worldGeneration: t.worldGeneration, buildingId: i.buildingId, failureReason: i.failureReason, matchingReachableCount: i.matchingReachableCount, eligibleCount: i.eligibleCount, atCapacityCount: i.atCapacityCount, exitHasNoRoutes: _wide ? false : !0 === i.exitHasNoRoutes });
+  return;
+}
+throw Error(`Unknown pickDest kind: ${t.pickKind}`);
+}
+"""
+
+
 def v2384_pairs():
     return {
         CW_PATH: [
             (INS_OLD, INS_NEW),
             (WD1_OLD, WD1_NEW),
             (WD2_OLD, WD2_NEW),
+        ],
+        PF_PATH: [
+            (PF_EXPORT_OLD, PF_EXPORT_NEW),
+            (PF_DEF_OLD, PF_DEF_NEW),
+            (K_OLD, K_NEW.strip()),
         ],
     }
