@@ -781,6 +781,10 @@ def build_patch_spec(cfg):
     from v247_patch import v247_pairs
     for target, pairs in v247_pairs().items():
         spec.setdefault(target, []).extend(pairs)
+    # [v2.38.4] 5s non-traffic-light road-stuck -> home + pass-over stuck lead car
+    from v2384_patch import v2384_pairs
+    for target, pairs in v2384_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
     return spec
 
 
