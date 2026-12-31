@@ -779,6 +779,10 @@ def build_patch_spec(cfg):
     from v243_patch import v243_pairs
     for target, pairs in v243_pairs().items():
         spec.setdefault(target, []).extend(pairs)
+    # [v2.46] trip-start throttle: cap pathfinding request volume at the source
+    from v246_patch import v246_pairs
+    for target, pairs in v246_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
     return spec
 
 

@@ -52,3 +52,6 @@ java/
 cpp/
 java/target/
 *.reg
+
+# Release archives (built via tools, attached to GitHub Releases, not committed)
+*.zip
