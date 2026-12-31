@@ -215,6 +215,168 @@ try {
 } catch (_se) {}
 """
 
+# v2.38.4 user request: replace 5s teleport-home with forward hops inside the 5s window.
+STUCK_STEP_JS = r"""
+try {
+  let _st = globalThis.__opfStuckState;
+  if (!_st) {
+    _st = globalThis.__opfStuckState = { cur: 0, runs: 0, hOk: 0, hFail: 0, hop: 0, pfC: 0, tokens: 6, lastTok: performance.now(), lastLog: performance.now(), tlb: null };
+  }
+  if (!_st.tlb) {
+    _st.tlb = function (car, now) {
+      if (now - (car.__opfSTlbAt || 0) < 1000) return car.__opfSTlbV;
+      let _v = false;
+      try {
+        if (car && car.path && car.path.length > 0) {
+          let _lim = Math.min(80, car.path.length);
+          for (let _r = 0; _r < _lim; _r++) {
+            let _pt = car.path.get(_r);
+            if (!_pt || null == _pt.crossableId) continue;
+            let _cid = _pt.crossableId, _it = ec.intersections[_cid];
+            if (!_it || !_it.phaseIds || !_it.phaseIds.length || !_it.phases) continue;
+            let _cm = false;
+            try { _cm = eT.carHasCommittedToIntersectionCrossing(car, _cid); } catch (_ce) {}
+            if (_cm) continue;
+            let _src = void 0 !== _pt.comingFromId ? _pt.comingFromId : _pt.enteringJunctionLaneSectionId;
+            if (void 0 === _src && car.crossableLockSet) {
+              let _es = car.crossableLockSet.entries;
+              for (let _k = 0; _es && _k < _es.length; _k++) {
+                if (_es[_k].crossableId === _cid && void 0 !== _es[_k].comingFromId) { _src = _es[_k].comingFromId; break; }
+              }
+            }
+            if (void 0 === _src) continue;
+            let _ph = _it.phases[eT.intersectionMetadata.getCurrentPhaseId(_it.id)];
+            if (!_ph || !_ph.laneEndsWithGreenLight || !_ph.laneEndsWithGreenLight.includes(_src)) { _v = true; break; }
+          }
+        }
+      } catch (_e) { _v = false; }
+      car.__opfSTlbAt = now;
+      car.__opfSTlbV = _v;
+      return _v;
+    };
+  }
+  let _now = performance.now(), _b0 = _now, _n = ef.length;
+  let _dtTok = Math.max(0, _now - (_st.lastTok || _now));
+  _st.lastTok = _now;
+  _st.tokens = Math.min(6, (_st.tokens || 0) + _dtTok * 0.008);
+  let _doHop = (car, minAhead) => {
+    let _pth = car.path, _len = _pth ? _pth.length : 0;
+    if (_len <= 0) return false;
+    let _rid = car.residentId, _cx = ek.getCarX(_rid), _cy = ek.getCarY(_rid);
+    let _pt = null, _scan = Math.min(28, _len);
+    for (let _k = 0; _k < _scan; _k++) {
+      let _p = _pth.get(_k);
+      if (!_p || void 0 === _p.equivalentLanePointLaneSectionId || void 0 === _p.equivalentLanePointPointIndex) continue;
+      let _dx = _p.x - _cx, _dy = _p.y - _cy, _d2 = _dx * _dx + _dy * _dy;
+      if (_d2 >= minAhead * minAhead && _d2 <= 3600) { _pt = _p; break; }
+      if (_d2 >= 9 && !_pt) _pt = _p;
+    }
+    if (!_pt) {
+      let _p0 = _pth.get(0);
+      if (_p0 && void 0 !== _p0.equivalentLanePointLaneSectionId && void 0 !== _p0.equivalentLanePointPointIndex) _pt = _p0;
+    }
+    if (!_pt) return false;
+    let _loc = { laneSectionId: _pt.equivalentLanePointLaneSectionId, pointIndex: _pt.equivalentLanePointPointIndex };
+    ek.setCarX(_rid, _pt.x);
+    ek.setCarY(_rid, _pt.y);
+    if (void 0 !== _pt.a) ek.setCarA(_rid, _pt.a);
+    car.stoppedTime = 0;
+    try { (0, Z.clearPathfindingWait)(car); } catch (_cw) {}
+    try { if (car.reroute) (0, Z.clearReroute)(car); } catch (_cr) {}
+    try { eT.resetPathAndExtendAfterRouteFix(_rid, _loc, function () {}, false); } catch (_rf) {}
+    car.__opfSX = _pt.x; car.__opfSY = _pt.y; car.__opfST0 = performance.now(); car.__opfEP0 = void 0;
+    _st.hop++;
+    return true;
+  };
+  if (_n > 0) {
+    _st.runs++;
+    let _homes = 0, _s5Now = 0;
+    for (let _it = 0; _it < 64; _it++) {
+      if (_it > 0 && (_it & 3) === 0 && performance.now() - _b0 > 2) break;
+      let _c = ef[_st.cur];
+      _st.cur = (_st.cur + 1) % _n;
+      if (!_c) continue;
+      let _rid = _c.residentId;
+      let _pl0 = _c.carPlan && _c.carPlan[0], _pt0 = _pl0 ? _pl0.type : "";
+      let _gar = ek.getParkedInGarageBuildingId(_rid), _psl = ek.getParkedInParkingSpaceLocator(_rid);
+      let _safePark = !!_gar || (!!_psl && 0 === _c.path.length && ("wait at location" === _pt0 || "rest at home" === _pt0));
+      if (_safePark) {
+        _c.__opfSX = void 0; _c.__opfST0 = void 0; _c.__opfEP0 = void 0; _c.__opfSLast = _now; _c.__opfPfKey = 0;
+        if ("rest at home" === _pt0 && _c.pathfindingWait) {
+          if (!_c.__opfHW0) _c.__opfHW0 = _now;
+          if (_now - _c.__opfHW0 > 12000) {
+            _c.__opfHW0 = _now;
+            try { (0, Z.clearPathfindingWait)(_c); } catch (_hw) {}
+            _pl0.timeRemainingIfKnown = 0.2 + Math.random() * 0.5;
+          }
+        } else { _c.__opfHW0 = void 0; }
+        continue;
+      }
+      _c.__opfHW0 = void 0;
+      // Clear stale on-road pathfindingWait (>2.5s) so cars with a valid path keep moving instead of parking mid-lane.
+      if (_c.pathfindingWait) {
+        let _wk = _c.pathfindingWait.requestId;
+        if (_c.__opfPfKey !== _wk) { _c.__opfPfKey = _wk; _c.__opfPfT0 = _now; }
+        else if (_c.path.length > 0 && _now - (_c.__opfPfT0 || _now) > 2500) {
+          try { (0, Z.clearPathfindingWait)(_c); } catch (_pw) {}
+          _st.pfC++; _c.__opfPfT0 = _now;
+        }
+      } else { _c.__opfPfKey = 0; }
+
+      let _x = ek.getCarX(_rid), _y = ek.getCarY(_rid);
+      if (isNaN(_x) || isNaN(_y)) continue;
+      if (0 === _c.path.length) {
+        if (void 0 === _c.__opfEP0) _c.__opfEP0 = _now;
+        _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _c.__opfEP0;
+      } else {
+        _c.__opfEP0 = void 0;
+        if (void 0 === _c.__opfSX) { _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _now; }
+        else {
+          let _dx = _x - _c.__opfSX, _dy = _y - _c.__opfSY;
+          if (_dx * _dx + _dy * _dy > 25) { _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _now; }
+          else if (void 0 !== _c.__opfSLast && _now - _c.__opfSLast > 15000) { _c.__opfST0 = _now; }
+        }
+      }
+      _c.__opfSLast = _now;
+      let _ms = _now - (_c.__opfST0 || _now);
+      if (_ms >= 5000) _s5Now++;
+
+      if (_ms >= 5000 && _now >= (_c.__opfSRetry || 0)) {
+        if (!_st.tlb(_c, _now)) {
+          if (_c.path.length === 0) {
+            if (_homes < 3) {
+              _homes++;
+              _c.__opfSRetry = _now + 3000;
+              let _ok = false;
+              try { _ok = tt(_rid, _c, ec, ek, N.TeleportHomeReason.PARKING_DEADLOCK); } catch (_te) { _ok = false; }
+              if (_ok) { _st.hOk++; _c.__opfSX = void 0; _c.__opfST0 = void 0; _c.__opfEP0 = void 0; _c.__opfSRetry = void 0; }
+            }
+          } else if (_st.tokens >= 1) {
+            // Still stuck after hops inside the 5s window: bigger forward hop, never send a path-having car home.
+            _st.tokens -= 1;
+            _c.__opfSRetry = _now + 1800;
+            if (!_doHop(_c, 24)) { _c.__opfST0 = _now; }
+          }
+        }
+      } else if (_ms >= 1500 && _ms < 5000 && _now >= (_c.__opfHopNext || 0) && _c.path.length >= 2) {
+        // Inside the 5s window: try hopping forward a segment along own path (at ~1.5s, ~3.1s, ~4.7s).
+        if (_st.tokens >= 1 && !_st.tlb(_c, _now)) {
+          _st.tokens -= 1;
+          _c.__opfHopNext = _now + 1600;
+          if (!_doHop(_c, 16)) { _c.__opfHopNext = _now + 800; }
+        }
+      }
+    }
+    if (_now - _st.lastLog > 4000) {
+      _st.lastLog = _now;
+      try {
+        self.postMessage({ type: "worker-msg-slow", mt: "diag runs=" + _st.runs + " hops=" + _st.hop + " pfC=" + _st.pfC + " home=" + _st.hOk + " hFail=" + _st.hFail + " s5=" + _s5Now, el: 0 });
+      } catch (_le) {}
+    }
+  }
+} catch (_se) {}
+"""
+
 INS_NEW = '}catch(e){tm(t,"stranded-route-repair",e)}}' + STUCK_STEP_JS + '_n1=performance.now();'
 
 
