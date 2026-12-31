@@ -377,6 +377,165 @@ try {
 } catch (_se) {}
 """
 
+# Final v2.38.4 car-worker stuck step: zero home-teleports for on-road cars; forward hops
+# and in-place repair re-planning for empty-path cars; keep in-flight replies valid.
+STUCK_STEP_JS = r"""
+try {
+  let _st = globalThis.__opfStuckState;
+  if (!_st) {
+    _st = globalThis.__opfStuckState = { cur: 0, runs: 0, hop: 0, rePlan: 0, tokens: 4, lastTok: performance.now(), lastEmptyReq: 0, lastLog: performance.now(), tlb: null };
+  }
+  if (!_st.tlb) {
+    _st.tlb = function (car, now) {
+      if (now - (car.__opfSTlbAt || 0) < 1000) return car.__opfSTlbV;
+      let _v = false;
+      try {
+        if (car && car.path && car.path.length > 0) {
+          let _lim = Math.min(80, car.path.length);
+          for (let _r = 0; _r < _lim; _r++) {
+            let _pt = car.path.get(_r);
+            if (!_pt || null == _pt.crossableId) continue;
+            let _cid = _pt.crossableId, _it = ec.intersections[_cid];
+            if (!_it || !_it.phaseIds || !_it.phaseIds.length || !_it.phases) continue;
+            let _cm = false;
+            try { _cm = eT.carHasCommittedToIntersectionCrossing(car, _cid); } catch (_ce) {}
+            if (_cm) continue;
+            let _src = void 0 !== _pt.comingFromId ? _pt.comingFromId : _pt.enteringJunctionLaneSectionId;
+            if (void 0 === _src && car.crossableLockSet) {
+              let _es = car.crossableLockSet.entries;
+              for (let _k = 0; _es && _k < _es.length; _k++) {
+                if (_es[_k].crossableId === _cid && void 0 !== _es[_k].comingFromId) { _src = _es[_k].comingFromId; break; }
+              }
+            }
+            if (void 0 === _src) continue;
+            let _ph = _it.phases[eT.intersectionMetadata.getCurrentPhaseId(_it.id)];
+            if (!_ph || !_ph.laneEndsWithGreenLight || !_ph.laneEndsWithGreenLight.includes(_src)) { _v = true; break; }
+          }
+        }
+      } catch (_e) { _v = false; }
+      car.__opfSTlbAt = now;
+      car.__opfSTlbV = _v;
+      return _v;
+    };
+  }
+  let _now = performance.now(), _b0 = _now, _n = ef.length;
+  let _dtTok = Math.max(0, _now - (_st.lastTok || _now));
+  _st.lastTok = _now;
+  _st.tokens = Math.min(4, (_st.tokens || 0) + _dtTok * 0.004);
+  let _doHop = (car, minAhead) => {
+    let _pth = car.path, _len = _pth ? _pth.length : 0;
+    if (_len <= 0) return false;
+    let _rid = car.residentId, _cx = ek.getCarX(_rid), _cy = ek.getCarY(_rid);
+    let _pt = null, _scan = Math.min(28, _len);
+    for (let _k = 0; _k < _scan; _k++) {
+      let _p = _pth.get(_k);
+      if (!_p || void 0 === _p.equivalentLanePointLaneSectionId || void 0 === _p.equivalentLanePointPointIndex) continue;
+      let _dx = _p.x - _cx, _dy = _p.y - _cy, _d2 = _dx * _dx + _dy * _dy;
+      if (_d2 >= minAhead * minAhead && _d2 <= 3600) { _pt = _p; break; }
+      if (_d2 >= 9 && !_pt) _pt = _p;
+    }
+    if (!_pt) {
+      let _p0 = _pth.get(0);
+      if (_p0 && void 0 !== _p0.equivalentLanePointLaneSectionId && void 0 !== _p0.equivalentLanePointPointIndex) _pt = _p0;
+    }
+    if (!_pt) return false;
+    let _loc = { laneSectionId: _pt.equivalentLanePointLaneSectionId, pointIndex: _pt.equivalentLanePointPointIndex };
+    ek.setCarX(_rid, _pt.x);
+    ek.setCarY(_rid, _pt.y);
+    if (void 0 !== _pt.a) ek.setCarA(_rid, _pt.a);
+    car.stoppedTime = 0;
+    try { eT.resetPathAndExtendAfterRouteFix(_rid, _loc, function () {}, false); } catch (_rf) {}
+    car.__opfSX = _pt.x; car.__opfSY = _pt.y; car.__opfST0 = performance.now(); car.__opfEP0 = void 0;
+    _st.hop++;
+    return true;
+  };
+  if (_n > 0) {
+    _st.runs++;
+    let _s5Now = 0;
+    for (let _it = 0; _it < 64; _it++) {
+      if (_it > 0 && (_it & 3) === 0 && performance.now() - _b0 > 2) break;
+      let _c = ef[_st.cur];
+      _st.cur = (_st.cur + 1) % _n;
+      if (!_c) continue;
+      let _rid = _c.residentId;
+      let _pl0 = _c.carPlan && _c.carPlan[0], _pt0 = _pl0 ? _pl0.type : "";
+      let _gar = ek.getParkedInGarageBuildingId(_rid), _psl = ek.getParkedInParkingSpaceLocator(_rid);
+      let _safePark = !!_gar || (!!_psl && 0 === _c.path.length && ("wait at location" === _pt0 || "rest at home" === _pt0));
+      if (_safePark) {
+        _c.__opfSX = void 0; _c.__opfST0 = void 0; _c.__opfEP0 = void 0; _c.__opfSLast = _now;
+        if ("rest at home" === _pt0 && _c.pathfindingWait) {
+          if (!_c.__opfHW0) _c.__opfHW0 = _now;
+          if (_now - _c.__opfHW0 > 12000) {
+            _c.__opfHW0 = _now;
+            try { (0, Z.clearPathfindingWait)(_c); } catch (_hw) {}
+            _pl0.timeRemainingIfKnown = 0.2 + Math.random() * 0.5;
+          }
+        } else { _c.__opfHW0 = void 0; }
+        continue;
+      }
+      _c.__opfHW0 = void 0;
+      // Keep last on-road lane locator for in-place repair if path later runs dry.
+      if (_c.path.length > 0) {
+        let _p0 = _c.path.get(0);
+        if (_p0 && void 0 !== _p0.equivalentLanePointLaneSectionId && void 0 !== _p0.equivalentLanePointPointIndex) {
+          _c.__opfLastLoc = { laneSectionId: _p0.equivalentLanePointLaneSectionId, pointIndex: _p0.equivalentLanePointPointIndex };
+        }
+      }
+      let _x = ek.getCarX(_rid), _y = ek.getCarY(_rid);
+      if (isNaN(_x) || isNaN(_y)) continue;
+      if (0 === _c.path.length) {
+        if (void 0 === _c.__opfEP0) _c.__opfEP0 = _now;
+        _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _c.__opfEP0;
+      } else {
+        _c.__opfEP0 = void 0;
+        if (void 0 === _c.__opfSX) { _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _now; }
+        else {
+          let _dx = _x - _c.__opfSX, _dy = _y - _c.__opfSY;
+          if (_dx * _dx + _dy * _dy > 25) { _c.__opfSX = _x; _c.__opfSY = _y; _c.__opfST0 = _now; }
+          else if (void 0 !== _c.__opfSLast && _now - _c.__opfSLast > 15000) { _c.__opfST0 = _now; }
+        }
+      }
+      _c.__opfSLast = _now;
+      let _ms = _now - (_c.__opfST0 || _now);
+      if (_ms >= 5000) _s5Now++;
+
+      if (_c.path.length === 0) {
+        // Empty-path on-road car: re-plan route IN PLACE (never teleport home).
+        if (_ms >= 5000 && _now - _st.lastEmptyReq > 1200 && _now >= (_c.__opfReplanAt || 0) && !_c.pathfindingWait && _c.__opfLastLoc) {
+          let _dest = "travel to location" === _pt0 && _pl0.destinationBuildingId !== undefined ? _pl0.destinationBuildingId : _c.homeBuildingId;
+          if (void 0 !== _dest && null !== _dest) {
+            _st.lastEmptyReq = _now;
+            _c.__opfReplanAt = _now + 12000;
+            _c.__opfEP0 = _now;
+            try { (0, Z.requestPlanJourney)(_c, { type: "lane point", locator: _c.__opfLastLoc }, _dest, "repair", { currentLanePointLocator: _c.__opfLastLoc }); _st.rePlan++; } catch (_rp) {}
+          }
+        }
+      } else if (_now >= (_c.__opfSRetry || 0)) {
+        if (_ms >= 5000) {
+          if (_st.tokens >= 1 && !_st.tlb(_c, _now)) {
+            _st.tokens -= 1;
+            _c.__opfSRetry = _now + 1800;
+            if (!_doHop(_c, 24)) _c.__opfST0 = _now;
+          } else if (_st.tokens < 1) { _c.__opfSRetry = _now + 500; }
+        } else if (_ms >= 1800 && _now >= (_c.__opfHopNext || 0) && _c.path.length >= 2) {
+          if (_st.tokens >= 1 && !_st.tlb(_c, _now)) {
+            _st.tokens -= 1;
+            _c.__opfHopNext = _now + 1700;
+            if (!_doHop(_c, 16)) _c.__opfHopNext = _now + 800;
+          } else { _c.__opfHopNext = _now + 300; }
+        }
+      }
+    }
+    if (_now - _st.lastLog > 4000) {
+      _st.lastLog = _now;
+      try {
+        self.postMessage({ type: "worker-msg-slow", mt: "diag runs=" + _st.runs + " hops=" + _st.hop + " rePlan=" + _st.rePlan + " s5=" + _s5Now, el: 0 });
+      } catch (_le) {}
+    }
+  }
+} catch (_se) {}
+"""
+
 INS_NEW = '}catch(e){tm(t,"stranded-route-repair",e)}}' + STUCK_STEP_JS + '_n1=performance.now();'
 
 
@@ -495,6 +654,76 @@ _wp = (_road, _msg, _gt, _ls, _cm, _vm, _gen) => {
 
 WP_JS = WP_JS.replace("homeIdOk(_homeId, _road)", "(void 0 !== _homeId ? _road.buildings[_homeId] : null)")
 
+# Final v2.38.4 wide pick: PURE in-memory pool sampling (<1ms, ZERO planJourney probes).
+WP_JS = r"""
+_wp = (_road, _msg, _gt, _ls, _cm, _vm, _gen) => {
+  try {
+    let _homeId = _msg.homeBuildingId;
+    let _pool = globalThis.__opfWidePool;
+    if (!_pool || _pool.g !== _gen || _pool.b !== _road.buildings) {
+      _pool = { g: _gen, b: _road.buildings, malls: [], works: [], other: [], capFn: l("fHkbl").getAvailableIncomingVisitorCapacity };
+      try {
+        let _defs = l("aS4Aq"), _fp = l("7ctnM"), _hvn = l("6hect");
+        for (let _k in _road.buildings) {
+          let _id = Number(_k);
+          if (isNaN(_id) || (_homeId !== undefined && _id === _homeId)) continue;
+          let _bd = _road.buildings[_k];
+          if (!_bd || !_bd.footprint || !_fp.isFootprintValid(_bd.footprint)) continue;
+          let _def = _defs.getBuildingDefinition(_bd.type);
+          if (!_def) continue;
+          let _hasPark = (_def.parkingSpaces && _def.parkingSpaces.length > 0) || _def.parkingGarageEntrance !== undefined;
+          if (!_hasPark) continue;
+          let _it = { id: _id, x: _bd.footprint.centerX || 0, y: _bd.footprint.centerY || 0 };
+          let _cat = _def.buildingCategory;
+          if (_cat === "commercial") _pool.malls.push(_it);
+          else if (_cat === "office" || _cat === "industrial") _pool.works.push(_it);
+          else if (_hvn.buildingHasGetVisitedNeed && _hvn.buildingHasGetVisitedNeed(_bd.type)) _pool.other.push(_it);
+        }
+      } catch (_pe) {}
+      globalThis.__opfWidePool = _pool;
+    }
+    let _capFn = _pool.capFn;
+    let _hasCap = bid => {
+      try { return _capFn(_road, bid, _vm) > 0; } catch (_ce) { return true; }
+    };
+    // Draw random distinct samples from an array without copying the whole array.
+    let _sample = (arr, cnt) => {
+      let _out = [], _seen = new Set();
+      let _tries = 0;
+      while (_out.length < cnt && _seen.size < arr.length && _tries < cnt * 3) {
+        _tries++;
+        let _ix = Math.floor(Math.random() * arr.length);
+        if (_seen.has(_ix)) continue;
+        _seen.add(_ix); _out.push(arr[_ix]);
+      }
+      return _out;
+    };
+    let _mS = _sample(_pool.malls, 20), _wS = _sample(_pool.works, 16), _mix = [], _mi = 0, _wi = 0;
+    while (_mi < _mS.length || _wi < _wS.length) {
+      if (_mi < _mS.length) _mix.push(_mS[_mi++].id);
+      if (_wi < _wS.length) _mix.push(_wS[_wi++].id);
+    }
+    for (let _i = 0; _i < _mix.length; _i++) {
+      let _bid = _mix[_i];
+      if (_hasCap(_bid)) return { buildingId: _bid, mode: "wide" };
+    }
+    // Loop-drive fallback ("绕一圈回家"): prefer nearby loop buildings with capacity.
+    let _homeB = void 0 !== _homeId ? _road.buildings[_homeId] : null;
+    let _hx = _homeB && _homeB.footprint ? (_homeB.footprint.centerX || 0) : 0;
+    let _hy = _homeB && _homeB.footprint ? (_homeB.footprint.centerY || 0) : 0;
+    let _cand = _sample(_pool.other.length ? _pool.other : _pool.malls, 24);
+    _cand.sort((a, b) => ((a.x - _hx) * (a.x - _hx) + (a.y - _hy) * (a.y - _hy)) - ((b.x - _hx) * (b.x - _hx) + (b.y - _hy) * (b.y - _hy)));
+    for (let _i = 0; _i < _cand.length; _i++) {
+      if (_hasCap(_cand[_i].id)) return { buildingId: _cand[_i].id, mode: "loop" };
+    }
+    if (_cand.length > 0) return { buildingId: _cand[0].id, mode: "loop-any" };
+    return null;
+  } catch (_err) {
+    return null;
+  }
+},
+"""
+
 PF_DEF_NEW = PF_DEF_OLD.replace(",q=(e,t,n,i,r,o,a)=>", "," + WP_JS.strip().rstrip(",") + ",q=(e,t,n,i,r,o,a)=>")
 
 K_OLD = (
@@ -547,10 +776,40 @@ def v2384_pairs():
             (INS_OLD, INS_NEW),
             (WD1_OLD, WD1_NEW),
             (WD2_OLD, WD2_NEW),
+            # Keep driving on hard-locked path while pathfinding reply is pending (stop when path <8 pts).
+            (
+                '(0,Z.carIsWaitingForPathfinding)(e)||null===r||n.length<3||2!==r.lockLevel||t>=32?"stop":"walk"',
+                '((0,Z.carIsWaitingForPathfinding)(e)&&n.length<8)||null===r||n.length<3||2!==r.lockLevel||t>=32?"stop":"walk"',
+            ),
+            # Minimum 3s rest after a failed/budget-cut travelTo route to prevent retry storms.
+            (
+                'e.carPlan=[{type:"rest at home",timeRemainingIfKnown:a?2:I()}]',
+                'e.carPlan=[{type:"rest at home",timeRemainingIfKnown:a?2:Math.max(3,I())}]',
+            ),
         ],
         PF_PATH: [
             (PF_EXPORT_OLD, PF_EXPORT_NEW),
             (PF_DEF_OLD, PF_DEF_NEW),
             (K_OLD, K_NEW.strip()),
+            # Restore allowed-lane cache capacity (500 caused cache thrashing -> full span BFS per node).
+            (
+                '(ec!==e.laneSections||ed.size>=500)&&(ed.clear(),ec=e.laneSections);',
+                '(ec!==e.laneSections||ed.size>=5e4)&&(ed.clear(),ec=e.laneSections);',
+            ),
+            # Tighten eh allowed-lane per-request budget from 40ms to 12ms (fallback reuses valid existing allowed lanes).
+            (
+                'let f=performance.now()-_ehT0>40?',
+                'let f=performance.now()-_ehT0>12?',
+            ),
+            # Clean Dijkstra budget inside `ea` local loop only (finally{Q()} resets all local state; no shared caches).
+            (
+                'for(;S.getLength()>0;){let t=S.dequeue(),r=y[t];if(void 0!==r&&!0!==x[t]){if(x[t]=!0,et(t,n)){p=en(t);break}w=r,M=t,U.id=t,U.connectionIntoThisNode=_[t],U.lanePointLocators[0]={laneSectionId:v[t],pointIndex:L[t]},Z(e,U,n,i)}}',
+                'let _eaT0=performance.now(),_eaN=0;for(;S.getLength()>0;){if((_eaN&511)===0&&(_eaN>=22000||performance.now()-_eaT0>20))break;_eaN++;let t=S.dequeue(),r=y[t];if(void 0!==r&&!0!==x[t]){if(x[t]=!0,et(t,n)){p=en(t);break}w=r,M=t,U.id=t,U.connectionIntoThisNode=_[t],U.lanePointLocators[0]={laneSectionId:v[t],pointIndex:L[t]},Z(e,U,n,i)}}',
+            ),
+            # Restore direct vanilla port dispatch (bypass v238 custom MessageChannel self-posting queue).
+            (
+                '_pfP.onmessage=e=>{globalThis.__opfPfQ.push([_pfP,e.data]);if(!globalThis.__opfPfOpen){globalThis.__opfPfOpen=true;globalThis.__opfPfMc.port2.postMessage(0)}},t.start();return}',
+                't.onmessage=e=>{w(t,e.data)},t.start();return}',
+            ),
         ],
     }
