@@ -698,19 +698,21 @@ _wp = (_road, _msg, _gt, _ls, _cm, _vm, _gen) => {
       }
       return _out;
     };
-    let _mS = _sample(_pool.malls, 20), _wS = _sample(_pool.works, 16), _mix = [], _mi = 0, _wi = 0;
-    while (_mi < _mS.length || _wi < _wS.length) {
-      if (_mi < _mS.length) _mix.push(_mS[_mi++].id);
-      if (_wi < _wS.length) _mix.push(_wS[_wi++].id);
-    }
+    // Nearest-first among sampled citywide malls & workplaces so routes stay short and computable.
+    let _homeB0 = void 0 !== _homeId ? _road.buildings[_homeId] : null;
+    let _hx0 = _homeB0 && _homeB0.footprint ? (_homeB0.footprint.centerX || 0) : 0;
+    let _hy0 = _homeB0 && _homeB0.footprint ? (_homeB0.footprint.centerY || 0) : 0;
+    let _mS = _sample(_pool.malls, 32), _wS = _sample(_pool.works, 24);
+    let _mix = _mS.concat(_wS);
+    _mix.sort((a, b) => ((a.x - _hx0) * (a.x - _hx0) + (a.y - _hy0) * (a.y - _hy0)) - ((b.x - _hx0) * (b.x - _hx0) + (b.y - _hy0) * (b.y - _hy0)));
     for (let _i = 0; _i < _mix.length; _i++) {
-      let _bid = _mix[_i];
-      if (_hasCap(_bid)) return { buildingId: _bid, mode: "wide" };
+      let _bid = _mix[_i].id;
+      if (_hasCap(_bid)) return { buildingId: _bid, mode: "wide-near" };
     }
     // Loop-drive fallback ("绕一圈回家"): prefer nearby loop buildings with capacity.
-    let _homeB = void 0 !== _homeId ? _road.buildings[_homeId] : null;
-    let _hx = _homeB && _homeB.footprint ? (_homeB.footprint.centerX || 0) : 0;
-    let _hy = _homeB && _homeB.footprint ? (_homeB.footprint.centerY || 0) : 0;
+    let _homeB = _homeB0;
+    let _hx = _hx0;
+    let _hy = _hy0;
     let _cand = _sample(_pool.other.length ? _pool.other : _pool.malls, 24);
     _cand.sort((a, b) => ((a.x - _hx) * (a.x - _hx) + (a.y - _hy) * (a.y - _hy)) - ((b.x - _hx) * (b.x - _hx) + (b.y - _hy) * (b.y - _hy)));
     for (let _i = 0; _i < _cand.length; _i++) {

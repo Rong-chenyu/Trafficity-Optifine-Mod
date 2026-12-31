@@ -786,6 +786,10 @@ def build_patch_spec(cfg):
     from v2384_patch import v2384_pairs
     for target, pairs in v2384_pairs().items():
         spec.setdefault(target, []).extend(pairs)
+    # [v2.38.4 path throughput fix] per-iteration budgets on pf & happiness + retry floors
+    from v2385_pathfix import v2385_pathfix_pairs
+    for target, pairs in v2385_pathfix_pairs().items():
+        spec.setdefault(target, []).extend(pairs)
     return spec
 
 
