@@ -27,6 +27,7 @@
     zone0RecoverySpeedFloor: 0.4,
     highwaySpeedMult: 2.5,
     secondarySpeedMult: 1.5,
+    highwayRouteBonus: 3,
     offScreenCruiseMult: 1.0,
     brushEnabled: false,
     brushRadius: 50,
@@ -77,6 +78,7 @@
           if (c.highway) {
             if (typeof c.highway.speedMult === "number") cfg.highwaySpeedMult = c.highway.speedMult;
             if (typeof c.highway.secondarySpeedMult === "number") cfg.secondarySpeedMult = c.highway.secondarySpeedMult;
+            if (typeof c.highway.routeBonus === "number") cfg.highwayRouteBonus = c.highway.routeBonus;
           }
           if (c.workerViewportCulling) {
             if (typeof c.workerViewportCulling.offScreenCruiseMult === "number") cfg.offScreenCruiseMult = c.workerViewportCulling.offScreenCruiseMult;
@@ -241,6 +243,8 @@
     panel.appendChild(rows.hw.row);
     rows.hwsec = sliderRow("次快速路(2车道)", "secondarySpeedMult", 1, 3, 0.1, function (v) { return v.toFixed(1) + "x"; });
     panel.appendChild(rows.hwsec.row);
+    rows.hwroute = sliderRow("高速选路权重", "highwayRouteBonus", 0, 10, 0.5, function (v) { return v.toFixed(1) + "s/段"; });
+    panel.appendChild(rows.hwroute.row);
     rows.cruise = sliderRow("屏外巡航", "offScreenCruiseMult", 0.5, 4, 0.1, function (v) { return v.toFixed(1) + "x"; });
     panel.appendChild(rows.cruise.row);
 
@@ -359,6 +363,7 @@
       setSlider(rows.waitMax, "waitAtDestinationMax");
       setSlider(rows.hw, "highwaySpeedMult");
       setSlider(rows.hwsec, "secondarySpeedMult");
+      setSlider(rows.hwroute, "highwayRouteBonus");
       setSlider(rows.cruise, "offScreenCruiseMult");
       setSlider(rows.cullMargin, "viewportCullMargin");
       setSlider(rows.zone, "renderZoneMult");
@@ -498,6 +503,8 @@
         // v2.38.6: hard pressure -> also soft-restart car-workers to release
         // their native span-tree / route-cache memory (5 min cooldown inside).
         try { _softRestartWorkers("hard"); } catch (e) {}
+        // v2.38.10 (ModernFix): also actively release off-screen car paths.
+        try { _postWorkerReleasePaths("hard"); } catch (e) {}
         return;
       }
       if (used > GC_THRESHOLD_MB * 1048576) { _doGc("threshold"); return; }
@@ -551,6 +558,82 @@
     } catch (e) {}
   }
 
+  // v2.38.10 (ModernFix): actively release off-screen car path/route data.
+  // The worker keeps every car's ResidentCarPath + route lane-span-trees alive
+  // for the whole session; the span-tree pool only shrinks after an error.
+  // This posts a message that frees path/route data for cars outside the
+  // viewport (they rebuild it lazily when they re-enter) and fully releases
+  // parked cars (route + path), then runs gc() inside the worker. Note: we do
+  // NOT call releaseAllRoutingSpanPoolObjects() here - that clears the span
+  // trees of ACTIVE in-viewport cars too and breaks their routing, so it is
+  // only safe after an error. This is the "release_protochunks" analog from
+  // ModernFix - actively evict data instead of waiting for GC.
+  var _releasePathsLastAt = 0;
+  var _releasePathsRunning = false;
+  function _postWorkerReleasePaths(why) {
+    if (_releasePathsRunning) return;
+    var now = Date.now();
+    if (now - _releasePathsLastAt < 120000) return; // 2 min cooldown
+    var ws = window.__optifineCarWorkers || null;
+    if (!ws) ws = (window.__TRAFFICITY_MOD_CFG__ && window.__TRAFFICITY_MOD_CFG__.gameState)
+      ? window.__TRAFFICITY_MOD_CFG__.gameState.carWorkers
+      : null;
+    if (!ws) ws = (window.nk && window.nk().carWorkers) ? window.nk().carWorkers : null;
+    if (!ws || !ws.length) {
+      modLog("release-paths skipped: no carWorkers (optifine=" + (!!window.__optifineCarWorkers) +
+        " cfg=" + (!!(window.__TRAFFICITY_MOD_CFG__ && window.__TRAFFICITY_MOD_CFG__.gameState)) +
+        " nk=" + (typeof window.nk) + ") why=" + why);
+      return;
+    }
+    _releasePathsRunning = true;
+    _releasePathsLastAt = now;
+    var done = 0;
+    for (var i = 0; i < ws.length; i++) {
+      try {
+        ws[i].postMessage({ type: "optifine-release-paths" });
+        done++;
+      } catch (e) {}
+    }
+    modLog("release-paths sent to " + done + " workers why=" + why);
+    setTimeout(function () { _releasePathsRunning = false; }, 3000);
+  }
+
+  // v2.38.11 (zombie cars): the traffic-eraser brush teleports cars home via
+  // tt(), which fails when the home building is missing/invalid or has no
+  // empty parking/garage - those cars stay on the road forever and the brush
+  // can't remove them. This posts a message that force-removes such cars in
+  // the worker (tn()/ev() despawn + "car purged" so the Router cleans the
+  // render node). Runs on a 90s cooldown and also right after the brush is
+  // used, so the player's erase action actually clears the stuck cars.
+  var _clearZombiesLastAt = 0;
+  var _clearZombiesRunning = false;
+  function _postWorkerClearZombies(why) {
+    if (_clearZombiesRunning) return;
+    var now = Date.now();
+    if (now - _clearZombiesLastAt < 90000) return; // 90s cooldown
+    var ws = window.__optifineCarWorkers || null;
+    if (!ws) ws = (window.__TRAFFICITY_MOD_CFG__ && window.__TRAFFICITY_MOD_CFG__.gameState)
+      ? window.__TRAFFICITY_MOD_CFG__.gameState.carWorkers
+      : null;
+    if (!ws) ws = (window.nk && window.nk().carWorkers) ? window.nk().carWorkers : null;
+    if (!ws || !ws.length) return;
+    _clearZombiesRunning = true;
+    _clearZombiesLastAt = now;
+    var done = 0;
+    for (var i = 0; i < ws.length; i++) {
+      try {
+        ws[i].postMessage({ type: "optifine-force-clear-zombies" });
+        done++;
+      } catch (e) {}
+    }
+    modLog("clear-zombies sent to " + done + " workers why=" + why);
+    setTimeout(function () { _clearZombiesRunning = false; }, 3000);
+  }
+
+  window.__trafficityClearZombies = function (why) {
+    try { _postWorkerClearZombies(why || "manual"); } catch (e) {}
+  };
+
   function _softRestartWorkers(why) {
     if (_workerRestartRunning) return;
     var now = Date.now();
@@ -585,6 +668,10 @@
 
   window.__trafficitySoftRestartWorkers = function (why) {
     try { _softRestartWorkers(why || "manual"); } catch (e) {}
+  };
+
+  window.__trafficityReleasePaths = function (why) {
+    try { _postWorkerReleasePaths(why || "manual"); } catch (e) {}
   };
 
   // Main process calls this when IT sees the renderer heap climbing.
@@ -642,14 +729,31 @@ window.__trafficitySetThrottle = function (level) {
       try {
         var m = performance.memory;
         if (m && m.usedJSHeapSize > GC_THRESHOLD_MB * 1048576) _queueGc(false);
-        // v2.38.6: every 10 min, soft-restart workers to prevent gradual
+        // v2.38.7: every 5 min, soft-restart workers to prevent gradual
         // native-memory climb even when the JS heap looks fine.
         try {
-          if (Date.now() - _workerRestartLastAt > 600000) _softRestartWorkers("periodic");
+          if (Date.now() - _workerRestartLastAt > 300000) _softRestartWorkers("periodic");
         } catch (e) {}
+        // v2.38.10 (ModernFix): every 2 min, actively release off-screen paths.
+        try { _postWorkerReleasePaths("periodic"); } catch (e) {}
+        // v2.38.11 (zombie cars): every 2 min, force-clear stuck cars the
+        // brush can't teleport home.
+        try { _postWorkerClearZombies("periodic"); } catch (e) {}
       } catch (e) {}
     }, sec * 1000);
   }
+
+  // v2.38.11 (zombie cars): when the player actively uses the traffic-eraser
+  // brush, also force-clear zombie cars so stuck cars actually disappear.
+  setInterval(function () {
+    try {
+      var nk = window.nk;
+      if (!nk || !nk().cursorMode) return;
+      if (nk().cursorMode.mode === "traffic eraser" && nk().mouseIsDown) {
+        _postWorkerClearZombies("brush");
+      }
+    } catch (e) {}
+  }, 1000);
 
   // ------------------------------------------------------------------
   // Perf probe (unchanged)

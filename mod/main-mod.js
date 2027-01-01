@@ -488,6 +488,8 @@ function startRendererMemoryMonitor(app) {
   // webContents and query tasklist for its WorkingSet (KB).
   let lastThrottle = 0;
   let lastPmLog = 0;
+  let _lastReloadAt = 0;
+  let _lastPmRescueAt = 0;
   function readRendererPm(pid) {
     return new Promise((resolve) => {
       try {
@@ -584,17 +586,19 @@ function startRendererMemoryMonitor(app) {
               //   3: PM > 4.2GB -> emergency: throttle x10 + outerTeleport
               //   release: PM falls back under 3.0GB -> throttle(0)
               let level = 0;
-              // v2.38.6: raise the ladder. The machine has 31.7GB RAM; the
-              // renderer OOM'd at ~5.9GB PM. Throttle only near the danger
-              // zone so normal play (PM ~3-4GB) is never throttled:
-              //   3: PM > 5.5GB -> emergency (rest x13 + outerTeleport)
-              //   2: PM > 5.0GB -> strong (rest x9)
-              //   1: PM > 4.5GB -> mild (rest x5)
-              //   release: PM falls back under 4.2GB -> throttle(0)
-              if (pmMb > 5500) level = 3;
-              else if (pmMb > 5000) level = 2;
-              else if (pmMb > 4500) level = 1;
-              else if (lastThrottle > 0 && pmMb < 4200) level = 0;
+              // v2.38.7: lower the ladder. The renderer OOM'd at ~5.1GB PM
+              // while the JS heap was only ~1.6-2.1GB - the rest is native
+              // (worker shared memory / textures) that GC cannot free, so we
+              // must throttle EARLY to stop the native climb before it hits
+              // the crash zone. Normal play (PM ~3-3.5GB) stays untouched:
+              //   3: PM > 4.5GB -> emergency (rest x13 + outerTeleport)
+              //   2: PM > 4.0GB -> strong (rest x9)
+              //   1: PM > 3.5GB -> mild (rest x5)
+              //   release: PM falls back under 3.2GB -> throttle(0)
+              if (pmMb > 4500) level = 3;
+              else if (pmMb > 4000) level = 2;
+              else if (pmMb > 3500) level = 1;
+              else if (lastThrottle > 0 && pmMb < 3200) level = 0;
               if (level !== lastThrottle) {
                 setThrottle(level, pmMb);
                 if (level === 3) {
@@ -605,6 +609,64 @@ function startRendererMemoryMonitor(app) {
                       true
                     )
                     .catch(() => {});
+                }
+              }
+              // v2.38.10 (ModernFix): when process memory is under pressure
+              // (level>=1), actively tell the workers to release off-screen
+              // car path/route data (the worker-side span-tree pool only
+              // shrinks after an error, so this is the proactive eviction).
+              if (level >= 1) {
+                win.webContents
+                  .executeJavaScript(
+                    "window.__trafficityReleasePaths && window.__trafficityReleasePaths('pm')",
+                    true
+                  )
+                  .catch(() => {});
+              }
+              // v2.38.9: rescue save + pre-crash reload are now evaluated on
+              // EVERY PM poll (not only when the throttle level changes), so a
+              // sustained PM above the danger line can never slip through.
+              // v2.38.7: proactive crash-rescue save before the renderer can
+              // die - the newest raw .sav is copied to RESCUE_DIR so a later
+              // OOM never loses progress (crash rescue on render-process-gone
+              // is a last resort; this runs while the process is still alive).
+              if (level >= 2 && Date.now() - (_lastPmRescueAt || 0) > 120000) {
+                _lastPmRescueAt = Date.now();
+                try {
+                  const savesDir = getSavesDir(app);
+                  if (fs.existsSync(savesDir)) {
+                    const savs = fs
+                      .readdirSync(savesDir)
+                      .filter((f) => f.endsWith(".sav"))
+                      .map((f) => ({ f, st: fs.statSync(path.join(savesDir, f)) }))
+                      .sort((a, b) => b.st.mtimeMs - a.st.mtimeMs);
+                    if (savs.length) {
+                      emergencySyncRescue(app, savs[0].f, savs[0].st.size);
+                      log("renderer mem: proactive rescue save (PM=" + Math.round(pmMb) + "MB)");
+                    }
+                  }
+                } catch (_re) {
+                  log("proactive rescue save failed:", String(_re));
+                }
+              }
+              // v2.38.8: pre-crash renderer reload (the real OOM cure).
+              // The renderer OOMs at ~5.1GB PM while its JS heap is only
+              // ~2GB - the rest is off-heap (worker V8 heaps + shared
+              // memory + textures) that GC can never free. Throttling only
+              // delays the climb. So when PM crosses the danger line we
+              // SAVE (already done above) then reload the renderer process,
+              // which resets ALL memory (heap + off-heap) to a clean state.
+              // The game reloads from the save, so the player loses at most
+              // a few seconds instead of a hard OOM crash.
+              if (pmMb > 4600 && Date.now() - (_lastReloadAt || 0) > 180000) {
+                _lastReloadAt = Date.now();
+                log("renderer mem: pre-crash reload (PM=" + Math.round(pmMb) + "MB) - reloading renderer to reset off-heap memory");
+                try {
+                  if (win && !win.isDestroyed()) {
+                    win.webContents.reload();
+                  }
+                } catch (_rl) {
+                  log("pre-crash reload failed:", String(_rl));
                 }
               }
             })

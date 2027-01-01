@@ -267,11 +267,16 @@ def build_patch_spec(cfg):
     if tl_enabled:
         tl_lit = str(int(tl_penalty)) if float(tl_penalty).is_integer() else repr(tl_penalty)
         eS_new = (
-            "eS=(e,t,n,i)=>{let r=ey(e,t,n),o=0;for(let a=0;a<r.length;a++){"
+            "eS=(e,t,n,i)=>{let r=ey(e,t,n),o=0,"
+            "_hb=(window.__TRAFFICITY_MOD_CFG__&&window.__TRAFFICITY_MOD_CFG__.highwayRouteBonus)||0;"
+            "for(let a=0;a<r.length;a++){"
             "let _tk=r[a];o+=z(_tk,i);"
             "if(_tk>>>27===4){let _ix=Math.floor((0x7ffffff&_tk)/49),"
             "_it=e.intersections?e.intersections[_ix]:null;"
-            "if(_it&&_it.phaseIds&&_it.phaseIds.length>0)o+=" + tl_lit + "}}"
+            "if(_it&&_it.phaseIds&&_it.phaseIds.length>0)o+=" + tl_lit + "}"
+            "else if(_tk>>>27===0&&_hb>0){let _lsId=Math.floor((0x7ffffff&_tk)/128),"
+            "_ls=e.laneSections?e.laneSections[_lsId]:null;"
+            "if(_ls&&_ls.lanes&&_ls.lanes.length>=3)o-=_hb}}"
             "return{tokens:r,costSeconds:o}}"
         )
     else:
@@ -642,7 +647,17 @@ def build_patch_spec(cfg):
                 'if(o>0&&o>=p){let n=e6(i,a);if("walk"===n){if(ek.setCarX(i.residentId,t.x),ek.setCarY(i.residentId,t.y),o-=p,a++,eT.gobbleFirstPathPointWithEffects(e),0===i.path.length||ek.getParkedInGarageBuildingId(i.residentId)){c=!0;break}continue}"stop"===n&&(o=Math.max(0,p-.001))',
             ),
             # [v2.35] brush marks delivered directly to car-workers (no laneSections sync)
-            ('if("frame"===t)return void tI();if(t&&"object"==typeof t&&t.type){', 'if("frame"===t)return void tI();if(t&&"object"==typeof t&&"optifine-highway-marks"===t.type){try{let _s=Object.create(null),_a=t.ids||[];for(let _i=0;_i<_a.length;_i++)_s[_a[_i]]=1;globalThis.__optifineHwIds=_s;globalThis.__optifineHwCount=_a.length}catch(_he){}return}if(t&&"object"==typeof t&&"optifine-gc"===t.type){try{globalThis.gc&&globalThis.gc()}catch(_ge){}return}if(t&&"object"==typeof t&&t.type){'),
+            ('if("frame"===t)return void tI();if(t&&"object"==typeof t&&t.type){', 'if("frame"===t)return void tI();if(t&&"object"==typeof t&&"optifine-highway-marks"===t.type){try{let _s=Object.create(null),_a=t.ids||[];for(let _i=0;_i<_a.length;_i++)_s[_a[_i]]=1;globalThis.__optifineHwIds=_s;globalThis.__optifineHwCount=_a.length}catch(_he){}return}if(t&&"object"==typeof t&&"optifine-gc"===t.type){try{globalThis.gc&&globalThis.gc()}catch(_ge){}return}if(t&&"object"==typeof t&&"optifine-release-paths"===t.type){try{let _released=0,_parked=0;if(ek){for(let _ri=0;_ri<ef.length;_ri++){let _rc=ef[_ri];if(!_rc||!(_rc.path&&_rc.path.length>0))continue;let _rid=_rc.residentId;let _pk=ek.getParkedInGarageBuildingId(_rid)||ek.getParkedInParkingSpaceLocator(_rid);if(_pk){try{eZ(_rc)}catch(_rz){}try{while(_rc.path.length>0)_rc.path.gobbleWithoutTail()}catch(_rg){}_rc.route=[];_rc.shiftedRouteNodes=[];_rc.brokenAndFixedRoutes=[];_rc.pathPointCount=0;_parked++;_released++;continue}let _rx=ek.getCarX(_rid),_ry=ek.getCarY(_rid);let _inV=_vp&&_rx>=_vp[0]-_vp[2]&&_rx<=_vp[0]+_vp[2]&&_ry>=_vp[1]-_vp[3]&&_ry<=_vp[1]+_vp[3];let _nearV=_vp&&_rx>=_vp[0]-_vp[2]*2&&_rx<=_vp[0]+_vp[2]*2&&_ry>=_vp[1]-_vp[3]*2&&_ry<=_vp[1]+_vp[3]*2;if(!_vp||_inV||_nearV)continue;try{while(_rc.path.length>0)_rc.path.gobbleWithoutTail()}catch(_rg){}_rc.pathPointCount=0;_released++}}if(em&&em.size>2000){try{em.clear()}catch(_ec){}}if(_released>0){try{globalThis.gc&&globalThis.gc()}catch(_rg2){}}self.postMessage({type:"optifine-release-paths-done",released:_released,parked:_parked})}catch(_re2){}return}if(t&&"object"==typeof t&&t.type){'),
+            # [v2.38.11] force-clear zombie cars. The traffic-eraser brush calls
+            # tt() (teleport home), which returns false when the home building is
+            # missing/invalid or has no empty parking/garage - the car is then
+            # stuck forever and the brush can't remove it. This handler force-
+            # removes those cars using the game's own tn()/ev() despawn path and
+            # posts "car purged" so the Router purges the render node too.
+            (
+                'self.postMessage({type:"optifine-release-paths-done",released:_released,parked:_parked})}catch(_re2){}return}if(t&&"object"==typeof t&&t.type){',
+                'self.postMessage({type:"optifine-release-paths-done",released:_released,parked:_parked})}catch(_re2){}return}if(t&&"object"==typeof t&&"optifine-force-clear-zombies"===t.type){try{let _zremoved=0,_zset=null;if(ek){let _zids=[];for(let _zi=0;_zi<ef.length;_zi++){let _zc=ef[_zi];if(!_zc)continue;let _zrid=_zc.residentId;if(ek.getParkedInGarageBuildingId(_zrid)||ek.getParkedInParkingSpaceLocator(_zrid))continue;let _zhome=ec.buildings[_zc.homeBuildingId];let _zmissing=!_zhome||!(0,s.isFootprintValid)(_zhome.footprint);let _znopark=false;if(_zhome&&(0,s.isFootprintValid)(_zhome.footprint)){try{let _zdef=(0,q.getBuildingDefinition)(_zhome.type);if(void 0===_zdef.parkingGarageEntrance){if(_zdef.parkingSpaces.length>0){if(null===(0,e7)(_zrid,_zhome,_zdef.parkingSpaces.length))_znopark=true}else{_znopark=true}}}catch(_ze2){_znopark=true}}let _zstuck=_zc.stationaryUnparkedMs>60000&&0===_zc.path.length&&!(_zc.carPlan&&_zc.carPlan.length>0)&&null===_zc.pathfindingWait;if(_zmissing||_znopark||_zstuck)_zids.push(_zrid)}for(let _zi=0;_zi<_zids.length;_zi++){let _zrid=_zids[_zi],_zcar=eu[_zrid];if(!_zcar)continue;try{tn(_zrid,_zcar)}catch(_ze3){};(_zset??=new Set).add(_zrid);try{self.postMessage({type:"car purged",residentId:_zrid,reason:"optifine zombie clear"})}catch(_ze4){};_zremoved++}if(_zset&&eA&&eA.releaseAllLocksForCars){try{eA.releaseAllLocksForCars(_zset)}catch(_ze5){}}}if(_zremoved>0){try{globalThis.gc&&globalThis.gc()}catch(_ze6){}}self.postMessage({type:"optifine-force-clear-zombies-done",removed:_zremoved})}catch(_ze7){}return}if(t&&"object"==typeof t&&t.type){',
+            ),
             # [v2.8] highway speed boost (freeway segments run up to speedMult x max)
             (speed_old, speed_new),
             # [v2.8] parking full -> nearest same-category building, else teleport home
@@ -701,7 +716,7 @@ def build_patch_spec(cfg):
             # [v2.6 方案3] create the shared viewport buffer (4 floats) before workers
             (
                 'nh.current.carWorkers=[];for(let e=0;e<e$.CAR_WORKER_COUNT;e++){let e=new Worker(i("2p8Od"))',
-                'nk().viewportBuffer=new Float32Array(new SharedArrayBuffer(4*Float32Array.BYTES_PER_ELEMENT));nk().optifineCfgBuffer=new Float32Array(new SharedArrayBuffer(32*Float32Array.BYTES_PER_ELEMENT));nh.current.carWorkers=[];for(let e=0;e<e$.CAR_WORKER_COUNT;e++){let e=new Worker(i("2p8Od"))',
+                'nk().viewportBuffer=new Float32Array(new SharedArrayBuffer(4*Float32Array.BYTES_PER_ELEMENT));nk().optifineCfgBuffer=new Float32Array(new SharedArrayBuffer(32*Float32Array.BYTES_PER_ELEMENT));nh.current.carWorkers=[];window.__optifineCarWorkers=nh.current.carWorkers;for(let e=0;e<e$.CAR_WORKER_COUNT;e++){let e=new Worker(i("2p8Od"))',
             ),
             # [v2.6 方案3] pass the buffer to each car worker
             (

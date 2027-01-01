@@ -409,7 +409,8 @@ try {
             }
             if (void 0 === _src) continue;
             let _ph = _it.phases[eT.intersectionMetadata.getCurrentPhaseId(_it.id)];
-            if (!_ph || !_ph.laneEndsWithGreenLight || !_ph.laneEndsWithGreenLight.includes(_src)) { _v = true; break; }
+            if (!_ph || !_ph.laneEndsWithGreenLight) continue;
+            if (!_ph.laneEndsWithGreenLight.includes(_src)) { _v = true; break; }
           }
         }
       } catch (_e) { _v = false; }
@@ -515,6 +516,10 @@ try {
           if (_st.tokens >= 1 && !_st.tlb(_c, _now)) {
             _st.tokens -= 1;
             _c.__opfSRetry = _now + 1800;
+            if (!_doHop(_c, 24)) _c.__opfST0 = _now;
+          } else if (_st.tokens >= 1 && _ms >= 20000) {
+            _st.tokens -= 1;
+            _c.__opfSRetry = _now + 2500;
             if (!_doHop(_c, 24)) _c.__opfST0 = _now;
           } else if (_st.tokens < 1) { _c.__opfSRetry = _now + 500; }
         } else if (_ms >= 1800 && _now >= (_c.__opfHopNext || 0) && _c.path.length >= 2) {

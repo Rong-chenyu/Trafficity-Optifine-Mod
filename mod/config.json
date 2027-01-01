@@ -3,17 +3,18 @@
   "version": 1,
   "noDestRetryScale": 0.25,
   "workerCounts": {
-    "car": 4,
+    "car": 3,
     "pathfinding": 2,
-    "happiness": 2,
-    "//": "原版 car=3, pathfinding=2, happiness=2。每个 worker 有独立 V8 堆，太多会推高提交内存（OOM 主因之一）。4/2/2 是 FPS 与内存的折中。"
+    "happiness": 1,
+    "//": "v2.38.8: 砍 worker 数量 4/2/2 -> 3/2/1。每个 worker 有独立 V8 堆+共享内存(堆外,GC管不到)，是 OOM 主因。砍掉 2 个 worker 直接降低堆外内存基数，从根上缓解 OOM。"
   },
   "carWorker": {
     "deadlockCheckIntervalSeconds": 2,
     "//": "v2.23: OOM 缓解。v2.22 恢复原版车流(rest 8-25)导致路上车太多、内存压力接近提交上限(33.7GB)而 OOM。恢复到平衡值(rest 20-60, wait 4-12)。根治请重启电脑(页面文件已设 16GB/32GB)。",
     "parkingDeadlockTeleportFrames": 120,
     "restAtHomeMin": 6,
-    "restAtHomeMax": 18,
+    "restAtHomeMax": 14,
+    "//restAtHomeMax": "v2.38.8: 18->14 限制路上车总量，降低每车 path/lanePointLocators 数据带来的内存与主线程负载。",
     "waitAtDestinationMin": 2,
     "waitAtDestinationMax": 6,
     "offScreenSpeedFloor": 0.6,
@@ -30,7 +31,9 @@
     "enabled": true,
     "speedMult": 2.5,
     "//": "v2.18: 按真实车道数(胶合链BFS)划分。>=3车道=快速路(2.5x)；==2车道=次快速路(1.5x)。",
-    "secondarySpeedMult": 1.5
+    "secondarySpeedMult": 1.5,
+    "routeBonus": 3.0,
+    "//routeBonus": "v2.38.5: 高速选路权重(秒/段) - Router Dijkstra 给 >=3 车道段减该成本, 让通勤优先走高速; 0=关闭"
   },
   "parkingRelocate": {
     "enabled": true,
@@ -112,4 +115,3 @@
     "//": "v2.21: 道路硬化。运行中(gameTime>minGameTime 且未暂停)禁止修建/删除道路，必须先暂停。防止路网变化触发全量路由重建(p1 卡顿)。教程世界不受限制。"
   }
 }
-

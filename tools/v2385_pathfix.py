@@ -117,9 +117,5 @@ def v2385_pathfix_pairs():
                 '_c.__opfHopNext = _now + 1700;',
                 '_c.__opfHopNext = _now + 6000;',
             ),
-            (
-                'if (_ms >= 5000) {\n          if (_st.tokens >= 1 && !_st.tlb(_c, _now)) {\n            _st.tokens -= 1;\n            _c.__opfSRetry = _now + 1800;\n            if (!_doHop(_c, 24)) _c.__opfST0 = _now;\n          } else if (_st.tokens < 1) { _c.__opfSRetry = _now + 500; }\n        }',
-                'if (_ms >= 5000) {\n          _c.__opfSRetry = _now + 2000;\n          _c.__opfST0 = _now;\n        }',
-            ),
         ],
     }
