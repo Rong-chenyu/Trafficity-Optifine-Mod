@@ -493,7 +493,13 @@
       var used = m.usedJSHeapSize;
       var gap = force ? 4000 : 8000;
       if (now - _gcLastAt < gap) return;
-      if (used > GC_HARD_MB * 1048576) { _doGc("hard"); return; }
+      if (used > GC_HARD_MB * 1048576) {
+        _doGc("hard");
+        // v2.38.6: hard pressure -> also soft-restart car-workers to release
+        // their native span-tree / route-cache memory (5 min cooldown inside).
+        try { _softRestartWorkers("hard"); } catch (e) {}
+        return;
+      }
       if (used > GC_THRESHOLD_MB * 1048576) { _doGc("threshold"); return; }
       // Leak detection: grew >150MB in under 15s while above 600MB -> collect.
       // v2.38.5: tightened from v2.47's 500MB/60s/1200MB (too lenient - the
@@ -520,6 +526,66 @@
       _runGcIfNeeded(force);
     }, 0);
   }
+
+  // ------------------------------------------------------------------
+  // v2.38.6 worker soft-restart safety net (方案1)
+  // When the renderer heap stays high, dump + restore all car-workers via
+  // the game's own roundTripCarWorkers() (proven save/load path), then force
+  // a GC inside each worker. This rebuilds each worker's ParallelPathingManager
+  // and drops stale span-tree / route-cache objects, releasing native memory
+  // that a plain renderer gc() cannot reach. Cooldown prevents stutter storms.
+  // ------------------------------------------------------------------
+  var _workerRestartLastAt = 0;
+  var _workerRestartRunning = false;
+
+  function _postWorkerGc() {
+    try {
+      var ws = (window.__TRAFFICITY_MOD_CFG__ && window.__TRAFFICITY_MOD_CFG__.gameState)
+        ? window.__TRAFFICITY_MOD_CFG__.gameState.carWorkers
+        : null;
+      if (!ws) ws = (window.nk && window.nk().carWorkers) ? window.nk().carWorkers : null;
+      if (!ws || !ws.length) return;
+      for (var i = 0; i < ws.length; i++) {
+        try { ws[i].postMessage({ type: "optifine-gc" }); } catch (e) {}
+      }
+    } catch (e) {}
+  }
+
+  function _softRestartWorkers(why) {
+    if (_workerRestartRunning) return;
+    var now = Date.now();
+    if (now - _workerRestartLastAt < 300000) return; // 5 min cooldown
+    if (typeof window.roundTripCarWorkers !== "function") return;
+    _workerRestartRunning = true;
+    _workerRestartLastAt = now;
+    modLog("worker-restart start why=" + why);
+    try {
+      var p = window.roundTripCarWorkers();
+      if (p && typeof p.then === "function") {
+        p.then(function (r) {
+          try {
+            _postWorkerGc();
+            if (typeof gc === "function") gc();
+            modLog("worker-restart done ok=" + (r && r.ok) + " cars=" + (r && r.before ? r.before.length : "?"));
+          } catch (e) {}
+          _workerRestartRunning = false;
+        }).catch(function (e) {
+          modLog("worker-restart failed " + String(e && e.message || e));
+          _workerRestartRunning = false;
+        });
+      } else {
+        _postWorkerGc();
+        _workerRestartRunning = false;
+      }
+    } catch (e) {
+      modLog("worker-restart error " + String(e && e.message || e));
+      _workerRestartRunning = false;
+    }
+  }
+
+  window.__trafficitySoftRestartWorkers = function (why) {
+    try { _softRestartWorkers(why || "manual"); } catch (e) {}
+  };
 
   // Main process calls this when IT sees the renderer heap climbing.
   window.__trafficityForceGc = function (why) {
@@ -576,6 +642,11 @@ window.__trafficitySetThrottle = function (level) {
       try {
         var m = performance.memory;
         if (m && m.usedJSHeapSize > GC_THRESHOLD_MB * 1048576) _queueGc(false);
+        // v2.38.6: every 10 min, soft-restart workers to prevent gradual
+        // native-memory climb even when the JS heap looks fine.
+        try {
+          if (Date.now() - _workerRestartLastAt > 600000) _softRestartWorkers("periodic");
+        } catch (e) {}
       } catch (e) {}
     }, sec * 1000);
   }

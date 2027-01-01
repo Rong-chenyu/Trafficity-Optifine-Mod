@@ -642,7 +642,7 @@ def build_patch_spec(cfg):
                 'if(o>0&&o>=p){let n=e6(i,a);if("walk"===n){if(ek.setCarX(i.residentId,t.x),ek.setCarY(i.residentId,t.y),o-=p,a++,eT.gobbleFirstPathPointWithEffects(e),0===i.path.length||ek.getParkedInGarageBuildingId(i.residentId)){c=!0;break}continue}"stop"===n&&(o=Math.max(0,p-.001))',
             ),
             # [v2.35] brush marks delivered directly to car-workers (no laneSections sync)
-            ('if("frame"===t)return void tI();if(t&&"object"==typeof t&&t.type){', 'if("frame"===t)return void tI();if(t&&"object"==typeof t&&"optifine-highway-marks"===t.type){try{let _s=Object.create(null),_a=t.ids||[];for(let _i=0;_i<_a.length;_i++)_s[_a[_i]]=1;globalThis.__optifineHwIds=_s;globalThis.__optifineHwCount=_a.length}catch(_he){}return}if(t&&"object"==typeof t&&t.type){'),
+            ('if("frame"===t)return void tI();if(t&&"object"==typeof t&&t.type){', 'if("frame"===t)return void tI();if(t&&"object"==typeof t&&"optifine-highway-marks"===t.type){try{let _s=Object.create(null),_a=t.ids||[];for(let _i=0;_i<_a.length;_i++)_s[_a[_i]]=1;globalThis.__optifineHwIds=_s;globalThis.__optifineHwCount=_a.length}catch(_he){}return}if(t&&"object"==typeof t&&"optifine-gc"===t.type){try{globalThis.gc&&globalThis.gc()}catch(_ge){}return}if(t&&"object"==typeof t&&t.type){'),
             # [v2.8] highway speed boost (freeway segments run up to speedMult x max)
             (speed_old, speed_new),
             # [v2.8] parking full -> nearest same-category building, else teleport home

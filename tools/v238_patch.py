@@ -90,7 +90,10 @@ CW_NEW_PERF = (
     "self.postMessage({type:\"perf\",p1:Math.round(_pt1/_ptn),p2:Math.round(_pt2/_ptn),"
     "p3:Math.round(_pt3/_ptn),p4:Math.round(_pt4/_ptn),total:Math.round(performance.now()-_t0),"
     "c:ef.length,pw:(()=>{let _c=0;for(let _i=0;_i<ef.length;_i++)if(ef[_i]&&ef[_i].pathfindingWait)_c++;return _c})(),"
-    "pr:(globalThis.__opfPfReplies||0),tfms:Math.round(globalThis.__opfTfMs||0)});"
+    "pr:(globalThis.__opfPfReplies||0),tfms:Math.round(globalThis.__opfTfMs||0),"
+    "lanes:Object.keys(ec.laneSections).length,em:em.size,"
+    "paths:(()=>{let _p=0;for(let _i=0;_i<ef.length;_i++){let _c=ef[_i];if(_c&&_c.path)_p+=_c.path.length}return _p})(),"
+    "pmem:(()=>{try{return performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576):-1}catch(_e){return -1}})()});"
     "globalThis.__opfPfReplies=0;globalThis.__opfTfMs=0;"
 )
 
@@ -101,7 +104,8 @@ RT_OLD_PERF = (
 RT_NEW_PERF = (
     'modLog("worker-perf p1="+e.data.p1+"ms p2="+e.data.p2+"ms p3="+e.data.p3'
     '+"ms p4="+e.data.p4+"ms total="+e.data.total+"ms c="+(e.data.c||0)+" pw="+(e.data.pw||0)'
-    '+" pr="+(e.data.pr||0)+" tfms="+(e.data.tfms||0))'
+    '+" pr="+(e.data.pr||0)+" tfms="+(e.data.tfms||0)'
+    '+" lanes="+(e.data.lanes||0)+" em="+(e.data.em||0)+" paths="+(e.data.paths||0)+" pmem="+(e.data.pmem||-1)+"MB")'
 )
 
 CW_OLD_PORT = "e.onmessage=e=>{tf(e.data)}"
