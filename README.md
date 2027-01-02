@@ -86,6 +86,28 @@ Presets:
 - **Balanced**: close to vanilla pacing (rest 8–25s, stay 2–8s, extra wait 100%).
 - **Smoothness-first**: longer rest/stay times, fewer concurrent cars for higher FPS.
 
+### Environment Variables (for tools / QA scripts)
+
+The `tools/` scripts read machine-specific paths from environment variables, so no personal paths are stored in the repository:
+
+| Variable | Purpose |
+| --- | --- |
+| `TRAFFICITY_GAME_DIR` | Trafficity game folder (contains `Trafficity.exe` and `resources\`) |
+| `TRAFFICITY_STEAM_EXE` | Path to `steam.exe` (used by QA scripts to launch the game through Steam) |
+| `TRAFFICITY_MOD_DIR` | This repository folder (optional; scripts default to the repo root) |
+| `TRAFFICITY_SAVE` | Path to the test save file (`.sav`) |
+| `TRAFFICITY_BACKUP_DIR` | Optional local backup folder referenced by docs |
+| `TRAFFICITY_MINIDUMP_PARSER` | Optional path to a `parse_minidump.py` helper referenced by docs |
+
+PowerShell example:
+
+```powershell
+$env:TRAFFICITY_GAME_DIR = "X:\Steam\steamapps\common\Trafficity"
+$env:TRAFFICITY_STEAM_EXE = "X:\Steam\steam.exe"
+$env:TRAFFICITY_SAVE = "$env:APPDATA\trafficity\saves\test.sav"
+python tools\run_growth_diag.py
+```
+
 ### Repository Layout
 
 ```text
@@ -204,6 +226,28 @@ powershell -ExecutionPolicy Bypass -File launcher\InstallMod.ps1
 - **车流优先**：在家休息 3–8s、停留 1–3s、额外在家等待 0%、无车位重试 15%，居民更愿意出门（适合追求车流繁华度）。
 - **平衡**：接近原版节奏（在家 8–25s、停留 2–8s、额外等待 100%）。
 - **流畅优先**：拉长休息与停留时间，减少同时在途车辆数换取帧率。
+
+### 环境变量（tools / QA 脚本用）
+
+`tools/` 下的脚本通过环境变量读取本机路径，仓库里不保存个人路径：
+
+| 变量 | 用途 |
+| --- | --- |
+| `TRAFFICITY_GAME_DIR` | Trafficity 游戏目录（含 `Trafficity.exe` 和 `resources\`） |
+| `TRAFFICITY_STEAM_EXE` | `steam.exe` 路径（QA 脚本通过 Steam 启动游戏用） |
+| `TRAFFICITY_MOD_DIR` | 本仓库目录（可选；脚本默认取仓库根目录） |
+| `TRAFFICITY_SAVE` | 测试存档（`.sav`）路径 |
+| `TRAFFICITY_BACKUP_DIR` | 文档中提到的本地备份目录（可选） |
+| `TRAFFICITY_MINIDUMP_PARSER` | 文档中提到的 `parse_minidump.py` 路径（可选） |
+
+PowerShell 示例：
+
+```powershell
+$env:TRAFFICITY_GAME_DIR = "X:\Steam\steamapps\common\Trafficity"
+$env:TRAFFICITY_STEAM_EXE = "X:\Steam\steam.exe"
+$env:TRAFFICITY_SAVE = "$env:APPDATA\trafficity\saves\test.sav"
+python tools\run_growth_diag.py
+```
 
 ### 目录结构
 
