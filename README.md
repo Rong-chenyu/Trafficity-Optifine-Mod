@@ -27,6 +27,14 @@ It targets mid/late-game stutters, deadlocked/frozen traffic, reluctant resident
 - Async buffered batch logging removes the main process's high-frequency synchronous disk writes ("the more it stutters, the more it writes; the more it writes, the more it stutters"); snapshot backups run on a `worker_threads` child thread with zero main-process blocking.
 - Viewport culling, render-area scaling and road hardening (no road edits while running, to avoid full-city recompute) are all adjustable from the F6 panel.
 
+**ModernFix-style proactive memory release**
+- The renderer's OOM came from off-heap memory (worker V8 heaps + shared memory + textures) that a plain `gc()` can never free. Instead of only waiting for GC, the mod now **actively evicts** car path/route data — the same idea as ModernFix's `release_protochunks`.
+- The `car-worker`'s new `optifine-release-paths` handler fully releases parked cars (despawn + path cleared + route emptied); driving cars more than 2x outside the viewport only clear their path (route kept, rebuilt lazily on re-entry); cars inside the viewport or the 2x buffer are skipped; the entity map is cleared when it exceeds 2000; then `gc()` runs inside the worker.
+- It does **not** call `releaseAllRoutingSpanPoolObjects()` (that would break active cars' routes), and conservatively skips cars in or near the viewport.
+- **Router fix**: the `carWorkers` array is created and exposed as `window.__optifineCarWorkers` before workers are pushed into it, so the renderer can always reach the workers.
+- **Triggers**: the renderer releases on a 2-minute cooldown, and on hard GC, periodic checks, or process pressure (`pm`); the main process also triggers release when process memory is under pressure (PM > 3.5GB).
+- **Verified in game**: `release-paths sent to 3 workers why=periodic` (no more `skipped`); PM oscillates around 1.4–2.5GB instead of climbing into the crash zone.
+
 **Traffic behavior & resident travel QoL**
 - Freeways (≥3 lanes) and secondary freeways (2 lanes) are distinguished by real lane count, with adjustable multipliers.
 - Traffic-light penalties, queue-congestion re-routing, park-full → nearest same-category building or home, deadlock and stall repair.
@@ -136,6 +144,14 @@ Trafficity OptiFine Mod 是一个非官方的 Forge 式模组：它在**不破�
 - 随机转弯寻路的跨度树 BFS 与候选扫描限时，消除车少时偶发的毫秒级大尖峰。
 - 异步缓冲批量日志，消除主进程高频同步写盘造成的"越卡越写、越写越卡"；快照备份放到 `worker_threads` 子线程执行，主进程零阻塞。
 - 视口裁剪、渲染区缩放、道路硬化（运行中禁修路防全城重算）等策略均在 F6 可调。
+
+**ModernFix 式主动内存释放**
+- 渲染进程 OOM 的根源是堆外内存（worker V8 堆 + 共享内存 + 纹理），普通 `gc()` 永远释放不了。本模组不再只等 GC，而是**主动驱逐**车辆 path/route 数据——与 ModernFix 的 `release_protochunks` 同一思路。
+- car-worker 新增 `optifine-release-paths` 处理：停靠车完整释放（despawn + 清 path + route 清空）；视口 2 倍外行驶车只清 path（保留 route，重新进入时惰性重建）；视口内及 2 倍缓冲内跳过；实体 Map 超 2000 清空；随后在 worker 内 `gc()`。
+- 不调用 `releaseAllRoutingSpanPoolObjects()`（会破坏活跃车 route），视口内/附近车保守跳过。
+- **Router 暴露修复**：先创建并暴露 `window.__optifineCarWorkers` 数组，再把 worker 陆续 push 进同一数组，渲染进程总能找到 worker。
+- **触发**：renderer 2 分钟冷却，硬 GC / 周期 / 进程压力（`pm`）时；主进程在进程内存有压力（PM > 3.5GB）时也触发释放。
+- **真机验证**：`release-paths sent to 3 workers why=periodic`（不再 `skipped`），PM 在 1.4–2.5GB 间波动，不再冲向崩溃区。
 
 **交通流与出行体验**
 - 按真实车道数区分快速路（≥3 车道）与次快速（2 车道），倍率可调。
