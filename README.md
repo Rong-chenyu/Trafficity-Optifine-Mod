@@ -106,7 +106,7 @@ Trafficity_optifinemod/
 │   ├── build_modded_asar.py     # builds a modded asar with SHA256 integrity check
 │   └── v233_patch.py / v234_patch.py / v236_patch.py
 ├── docs/                        # debugging & mechanism analysis docs
-└── README_GITHUB.md             # this readme (English & Chinese)
+└── README.md             # this readme (English & Chinese)
 ```
 
 ### Restore & Uninstall
@@ -225,7 +225,7 @@ Trafficity_optifinemod/
 │   ├── build_modded_asar.py     # 生成带 SHA256 完整性校验的 modded asar
 │   └── v233_patch.py / v234_patch.py / v236_patch.py
 ├── docs/                        # 调试与机制分析文档
-└── README_GITHUB.md             # 本说明（中英文）
+└── README.md             # 本说明（中英文）
 ```
 
 ### 回滚与卸载
